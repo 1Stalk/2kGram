@@ -15,7 +15,6 @@
 - Tabbed messaging window or separate chat windows + compact mode
 - Animated **Kolobok** smileys and **QIP 2010 / ICQ ("Uh-oh!")** sounds with one-click pack setup
 - Powered by **AyuGram** core: Ghost Mode, Anti-Recall (deleted/edited message history), filters, Streamer mode, local Telegram Premium
-- Built-in GitHub Releases auto-updater with SHA-256 verification
 
 ## Installation
 
