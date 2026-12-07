@@ -31,6 +31,7 @@ Q_SIGNALS:
 	void settingsApplied(const SettingsSnapshot &settings);
 	void openNativeTelegramSettingsRequested();
 	void packSetupRequested();
+	void checkUpdatesRequested();
 	void previewSoundRequested(SoundEvent ev);
 	void previewIncomingVariantRequested(bool useUhOh);
 
@@ -58,6 +59,7 @@ private:
 	QCheckBox *_cbDisableAds = nullptr;
 	QCheckBox *_cbDisableStories = nullptr;
 	QCheckBox *_cbDisableLinkWarn = nullptr;
+	QCheckBox *_cbAutoCheckUpdates = nullptr;
 
 	// Contact List
 	QCheckBox *_cbShowOffline = nullptr;

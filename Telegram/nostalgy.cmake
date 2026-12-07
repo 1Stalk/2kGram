@@ -1,6 +1,7 @@
 # NostalgyGram UI, Shell & AyuGram Bridge sources (included via a single line in Telegram/CMakeLists.txt)
 set(nostalgy_files
     nostalgy/model/types.h
+    nostalgy/model/version.h
     nostalgy/model/shell_backend.h
     nostalgy/packs/pack_manager.h
     nostalgy/packs/pack_manager.cpp
@@ -8,6 +9,8 @@ set(nostalgy_files
     nostalgy/packs/smiley_manager.cpp
     nostalgy/packs/sound_manager.h
     nostalgy/packs/sound_manager.cpp
+    nostalgy/packs/update_manager.h
+    nostalgy/packs/update_manager.cpp
     nostalgy/ui/qt_compat.h
     nostalgy/ui/theme.h
     nostalgy/ui/theme.cpp
@@ -21,6 +24,8 @@ set(nostalgy_files
     nostalgy/ui/message_renderer.cpp
     nostalgy/ui/pack_setup_dialog.h
     nostalgy/ui/pack_setup_dialog.cpp
+    nostalgy/ui/update_dialog.h
+    nostalgy/ui/update_dialog.cpp
     nostalgy/ui/smiley_picker_popup.h
     nostalgy/ui/smiley_picker_popup.cpp
     nostalgy/ui/popup_toast.h
@@ -49,6 +54,9 @@ nice_target_sources(Telegram ${src_loc}
 PRIVATE
     ${nostalgy_files}
 )
+
+# Disable upstream AyuGram/tdesktop autoupdater (update.ayugram.one); NostalgyGram uses its own GitHub Releases updater.
+target_compile_definitions(Telegram PRIVATE TDESKTOP_DISABLE_AUTOUPDATE)
 
 if (WIN32)
     # Qt 6.11.2 Qt6Network static lib uses DnsQueryEx from dnsapi.lib

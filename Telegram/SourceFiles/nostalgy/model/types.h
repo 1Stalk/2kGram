@@ -211,8 +211,12 @@ struct SettingsSnapshot {
 	bool disableNotificationsDelay = true;
 	bool flashUnread = true;
 
-	// Packs
+	// Packs & Updates
 	bool packSetupPrompted = false;
+	bool autoCheckUpdates = true;
+	qint64 lastUpdateCheckEpoch = 0;
+	QString skippedUpdateVersion;
+	QString updateFeedUrl;
 
 	// AyuGram Ghost Mode (mirrors GhostModeAccountSettings)
 	bool ghostModeActive = false;

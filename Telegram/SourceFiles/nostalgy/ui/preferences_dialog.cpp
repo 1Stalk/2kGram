@@ -1,5 +1,6 @@
 #include "nostalgy/ui/preferences_dialog.h"
 
+#include "nostalgy/model/version.h"
 #include "nostalgy/ui/theme.h"
 #include "nostalgy/ui/widgets.h"
 
@@ -178,23 +179,30 @@ QWidget *PreferencesDialog::buildGeneralPage() {
 	_cbDisableAds = new QCheckBox(QStringLiteral("Отключить рекламу в каналах (AyuGram)"), gbOpt);
 	_cbDisableStories = new QCheckBox(QStringLiteral("Скрыть истории (Stories)"), gbOpt);
 	_cbDisableLinkWarn = new QCheckBox(QStringLiteral("Не предупреждать при открытии внешних ссылок"), gbOpt);
+	_cbAutoCheckUpdates = new QCheckBox(QStringLiteral("Автоматически проверять обновления NostalgyGram на GitHub"), gbOpt);
 	l1->addWidget(_cbAutostart);
 	l1->addWidget(_cbShowTray);
 	l1->addWidget(_cbHideNative);
 	l1->addWidget(_cbDisableAds);
 	l1->addWidget(_cbDisableStories);
 	l1->addWidget(_cbDisableLinkWarn);
+	l1->addWidget(_cbAutoCheckUpdates);
 	lay->addWidget(gbOpt);
 
-	auto *gbInfo = new QGroupBox(QStringLiteral("Ядро и профиль"), w);
+	auto *gbInfo = new QGroupBox(QStringLiteral("Ядро, версия и обновления"), w);
 	auto *l2 = new QVBoxLayout(gbInfo);
 	auto *hint = new QLabel(
-		QStringLiteral("NostalgyGram использует ядро AyuGramDesktop (MTProto, звонки, медиавьюер, кэш).\n"
-			"Облачные настройки Telegram (2FA, устройства, папки) доступны по кнопке\n«Все настройки Telegram...» внизу окна."),
+		QStringLiteral("NostalgyGramDesktop v%1 (ядро AyuGramDesktop: MTProto, звонки, медиавьюер, кэш).\n"
+			"Облачные настройки Telegram (2FA, устройства, папки) доступны по кнопке\n«Все настройки Telegram...» внизу окна.")
+			.arg(QString::fromLatin1(kAppVersion)),
 		gbInfo);
 	hint->setWordWrap(true);
 	hint->setStyleSheet(QStringLiteral("QLabel { color: #505050; }"));
 	l2->addWidget(hint);
+	auto *btnUpdates = new QipActionButton(QStringLiteral("Проверить обновления NostalgyGram..."), gbInfo);
+	btnUpdates->setFixedWidth(250);
+	connect(btnUpdates, &QPushButton::clicked, this, &PreferencesDialog::checkUpdatesRequested);
+	l2->addWidget(btnUpdates, 0, Qt::AlignLeft);
 	lay->addWidget(gbInfo);
 	lay->addStretch(1);
 	return w;
@@ -499,6 +507,7 @@ void PreferencesDialog::loadFromSnapshot(const SettingsSnapshot &s) {
 	_cbDisableAds->setChecked(s.disableAds);
 	_cbDisableStories->setChecked(s.disableStories);
 	_cbDisableLinkWarn->setChecked(s.disableOpenLinkWarning);
+	_cbAutoCheckUpdates->setChecked(s.autoCheckUpdates);
 
 	_cbShowOffline->setChecked(s.showOfflineContacts);
 	_cbShowGroups->setChecked(s.showGroups);
@@ -565,6 +574,7 @@ SettingsSnapshot PreferencesDialog::snapshot() const {
 	s.disableAds = _cbDisableAds->isChecked();
 	s.disableStories = _cbDisableStories->isChecked();
 	s.disableOpenLinkWarning = _cbDisableLinkWarn->isChecked();
+	s.autoCheckUpdates = _cbAutoCheckUpdates->isChecked();
 
 	s.showOfflineContacts = _cbShowOffline->isChecked();
 	s.showGroups = _cbShowGroups->isChecked();

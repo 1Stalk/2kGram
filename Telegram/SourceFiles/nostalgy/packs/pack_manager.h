@@ -49,8 +49,16 @@ public:
 	bool installFromLocalZip(const QString &zipPath, QString *errorOut = nullptr);
 
 	// Extracts a zip byte buffer into targetDir safely (Zip Slip guard).
-	static bool extractZipBytes(const QByteArray &zipBytes, const QString &targetDir, QString *errorOut = nullptr);
-	static bool extractZipFile(const QString &zipPath, const QString &targetDir, QString *errorOut = nullptr);
+	static bool extractZipBytes(
+		const QByteArray &zipBytes,
+		const QString &targetDir,
+		QString *errorOut = nullptr,
+		qint64 maxEntryBytes = 25LL * 1024 * 1024);
+	static bool extractZipFile(
+		const QString &zipPath,
+		const QString &targetDir,
+		QString *errorOut = nullptr,
+		qint64 maxEntryBytes = 25LL * 1024 * 1024);
 
 Q_SIGNALS:
 	void progressChanged(int percent, const QString &stageText);

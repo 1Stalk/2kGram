@@ -4,6 +4,7 @@
 #include "nostalgy/packs/pack_manager.h"
 #include "nostalgy/packs/smiley_manager.h"
 #include "nostalgy/packs/sound_manager.h"
+#include "nostalgy/packs/update_manager.h"
 #include "nostalgy/ui/chat_window.h"
 #include "nostalgy/ui/contact_list_window.h"
 #include "nostalgy/ui/global_search_dialog.h"
@@ -13,13 +14,21 @@
 #include "nostalgy/ui/peer_info_dialog.h"
 #include "nostalgy/ui/popup_toast.h"
 #include "nostalgy/ui/preferences_dialog.h"
+#include "nostalgy/ui/update_dialog.h"
 
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
 #include <QtCore/QSettings>
 #include <QtCore/QStandardPaths>
 
 namespace Nostalgy {
+
+namespace {
+
+constexpr PeerKey kUpdateToastPeerId = ~PeerKey(0);
+
+} // namespace
 
 Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *parent)
 : QObject(parent)
@@ -42,11 +51,32 @@ Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *paren
 	_packManager = std::make_unique<PackManager>(packsDir, this);
 	connect(_packManager.get(), &PackManager::packsChanged, this, &Shell::reloadInstalledPacks);
 
+	const QString updatesDir = _settingsPath.isEmpty()
+		? QString()
+		: QDir(QFileInfo(_settingsPath).absolutePath()).filePath(QStringLiteral("nostalgy_updates"));
+	_updateManager = std::make_unique<UpdateManager>(updatesDir, this);
+
 	_saveSettingsTimer.setSingleShot(true);
 	_saveSettingsTimer.setInterval(250);
 	connect(&_saveSettingsTimer, &QTimer::timeout, this, [this] { saveSettings(); });
 
 	loadSettings();
+	if (!_settings.updateFeedUrl.isEmpty()) {
+		_updateManager->setFeedUrl(_settings.updateFeedUrl);
+	}
+	connect(_updateManager.get(), &UpdateManager::updateAvailable, this, [this](const UpdateReleaseInfo &info, bool manualCheck) {
+		if (!manualCheck && info.version != _settings.skippedUpdateVersion) {
+			showPopup(
+				ChatKey{ kUpdateToastPeerId, 0 },
+				QStringLiteral("Обновление NostalgyGram"),
+				QStringLiteral("Доступна версия v%1! Нажмите, чтобы скачать и установить.").arg(info.version),
+				false);
+		}
+	});
+	connect(_updateManager.get(), &UpdateManager::restartRequested, this, [this] {
+		saveSettings();
+		Q_EMIT quitRequested();
+	});
 	reloadInstalledPacks();
 	syncSoundPolicy();
 
@@ -71,6 +101,7 @@ Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *paren
 	connect(_contactList.get(), &ContactListWindow::globalSearchRequested, this, &Shell::showGlobalSearch);
 	connect(_contactList.get(), &ContactListWindow::preferencesRequested, this, [this] { showPreferences(0); });
 	connect(_contactList.get(), &ContactListWindow::packSetupRequested, this, &Shell::showPackSetup);
+	connect(_contactList.get(), &ContactListWindow::checkUpdatesRequested, this, [this] { showUpdates(true); });
 	connect(_contactList.get(), &ContactListWindow::loginPreviewRequested, this, &Shell::showLoginWindow);
 	connect(_contactList.get(), &ContactListWindow::toggleChatModeRequested, this, &Shell::toggleChatMode);
 	connect(_contactList.get(), &ContactListWindow::showDemoPopupRequested, this, [this] {
@@ -79,7 +110,11 @@ Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *paren
 	connect(_contactList.get(), &ContactListWindow::quitRequested, this, &Shell::quitRequested);
 
 	connect(_popup.get(), &PopupToast::clicked, this, [this](const ChatKey &chat) {
-		openChat(chat);
+		if (chat.peerId == kUpdateToastPeerId) {
+			showUpdates(false);
+		} else {
+			openChat(chat);
+		}
 	});
 
 	if (_backend) {
@@ -114,6 +149,7 @@ Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *paren
 				_soundManager->play(SoundEvent::Startup);
 			}
 			maybePromptFirstRunPackSetup();
+			QTimer::singleShot(4000, this, &Shell::maybeAutoCheckUpdates);
 		});
 	}
 }
@@ -272,6 +308,10 @@ void Shell::loadSettings() {
 	_settings.soundOnline = ini.value(QStringLiteral("sounds/online"), false).toBool();
 	_settings.soundStartup = ini.value(QStringLiteral("sounds/startup"), true).toBool();
 	_settings.packSetupPrompted = ini.value(QStringLiteral("packs/setupPrompted"), false).toBool();
+	_settings.autoCheckUpdates = ini.value(QStringLiteral("updates/autoCheck"), true).toBool();
+	_settings.lastUpdateCheckEpoch = ini.value(QStringLiteral("updates/lastCheckEpoch"), 0).toLongLong();
+	_settings.skippedUpdateVersion = ini.value(QStringLiteral("updates/skippedVersion")).toString();
+	_settings.updateFeedUrl = ini.value(QStringLiteral("updates/feedUrl")).toString();
 
 	const int clW = qBound(220, ini.value(QStringLiteral("window/contactListWidth"), 274).toInt(), 1200);
 	const int clH = qBound(320, ini.value(QStringLiteral("window/contactListHeight"), 560).toInt(), 1600);
@@ -306,6 +346,12 @@ void Shell::saveSettings() const {
 	ini.setValue(QStringLiteral("sounds/online"), _settings.soundOnline);
 	ini.setValue(QStringLiteral("sounds/startup"), _settings.soundStartup);
 	ini.setValue(QStringLiteral("packs/setupPrompted"), _settings.packSetupPrompted);
+	ini.setValue(QStringLiteral("updates/autoCheck"), _settings.autoCheckUpdates);
+	ini.setValue(QStringLiteral("updates/lastCheckEpoch"), _settings.lastUpdateCheckEpoch);
+	ini.setValue(QStringLiteral("updates/skippedVersion"), _settings.skippedUpdateVersion);
+	if (!_settings.updateFeedUrl.isEmpty()) {
+		ini.setValue(QStringLiteral("updates/feedUrl"), _settings.updateFeedUrl);
+	}
 	ini.sync();
 }
 
@@ -499,10 +545,16 @@ void Shell::showPreferences(int sectionIndex) {
 		const QSize savedClSize = _settings.contactListSize;
 		const QSize savedChatSize = _settings.chatWindowSize;
 		const bool savedPrompted = _settings.packSetupPrompted;
+		const qint64 savedLastCheck = _settings.lastUpdateCheckEpoch;
+		const QString savedSkipped = _settings.skippedUpdateVersion;
+		const QString savedFeed = _settings.updateFeedUrl;
 		_settings = next;
 		_settings.contactListSize = savedClSize;
 		_settings.chatWindowSize = savedChatSize;
 		_settings.packSetupPrompted = savedPrompted;
+		_settings.lastUpdateCheckEpoch = savedLastCheck;
+		_settings.skippedUpdateVersion = savedSkipped;
+		_settings.updateFeedUrl = savedFeed;
 		setChatMode(next.defaultChatMode);
 		setCompactMode(next.compactMode);
 		setSendOnEnter(next.sendOnEnter);
@@ -517,6 +569,7 @@ void Shell::showPreferences(int sectionIndex) {
 		saveSettings();
 	});
 	connect(dlg, &PreferencesDialog::packSetupRequested, this, &Shell::showPackSetup);
+	connect(dlg, &PreferencesDialog::checkUpdatesRequested, this, [this] { showUpdates(true); });
 	connect(dlg, &PreferencesDialog::previewSoundRequested, this, [this](SoundEvent ev) {
 		if (_soundManager) {
 			_soundManager->play(ev, true);
@@ -580,6 +633,50 @@ void Shell::maybePromptFirstRunPackSetup() {
 	if (!st.smiliesInstalled || !st.soundsInstalled) {
 		showPackSetup();
 	}
+}
+
+void Shell::showUpdates(bool triggerCheck) {
+	if (!_updateManager) return;
+	if (_updateDialog) {
+		_updateDialog->show();
+		_updateDialog->raise();
+		_updateDialog->activateWindow();
+	} else {
+		auto *dlg = new UpdateDialog(_updateManager.get(), _contactList.get());
+		dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+		connect(dlg, &UpdateDialog::skipVersionRequested, this, [this](const QString &ver) {
+			_settings.skippedUpdateVersion = ver;
+			saveSettings();
+		});
+		_updateDialog = dlg;
+		dlg->show();
+		dlg->raise();
+		dlg->activateWindow();
+	}
+	const auto st = _updateManager->state();
+	if (triggerCheck
+		&& !_updateManager->isBusy()
+		&& st != UpdateManager::State::UpdateAvailable
+		&& st != UpdateManager::State::ReadyToInstall) {
+		_updateManager->checkForUpdates(true);
+	}
+}
+
+void Shell::maybeAutoCheckUpdates() {
+	if (!_settings.autoCheckUpdates || !_updateManager || _updateManager->isBusy()) {
+		return;
+	}
+	if (_backend && !_backend->isLiveTelegram() && _settings.updateFeedUrl.isEmpty()) {
+		return;
+	}
+	const qint64 now = QDateTime::currentSecsSinceEpoch();
+	constexpr qint64 kAutoCheckIntervalSec = 12LL * 3600LL;
+	if (_settings.lastUpdateCheckEpoch > 0 && (now - _settings.lastUpdateCheckEpoch) < kAutoCheckIntervalSec) {
+		return;
+	}
+	_settings.lastUpdateCheckEpoch = now;
+	saveSettings();
+	_updateManager->checkForUpdates(false);
 }
 
 void Shell::showLoginWindow() {

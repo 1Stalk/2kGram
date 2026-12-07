@@ -107,6 +107,7 @@ Q_SIGNALS:
 	void globalSearchRequested();
 	void preferencesRequested();
 	void packSetupRequested();
+	void checkUpdatesRequested();
 	void loginPreviewRequested();
 	void toggleChatModeRequested();
 	void showDemoPopupRequested();

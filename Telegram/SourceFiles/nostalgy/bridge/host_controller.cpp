@@ -294,6 +294,14 @@ bool HostController::showTrayContextMenu(const QPoint &globalPos) {
 			_shell->showPreferences(0);
 		});
 
+		auto *actUpdates = _trayMenu->addAction(
+			Theme::icon(Theme::IconId::AppLogo),
+			QStringLiteral("Проверить обновления..."));
+		connect(actUpdates, &QAction::triggered, this, [this] {
+			activate();
+			_shell->showUpdates(true);
+		});
+
 		auto *actNative = _trayMenu->addAction(
 			Theme::icon(Theme::IconId::AboutOrMenu),
 			QStringLiteral("Нативные настройки Telegram..."));

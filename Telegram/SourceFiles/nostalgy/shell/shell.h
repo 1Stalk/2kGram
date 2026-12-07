@@ -19,6 +19,8 @@ class PackSetupDialog;
 class PopupToast;
 class SmileyManager;
 class SoundManager;
+class UpdateDialog;
+class UpdateManager;
 
 class Shell : public QObject {
 	Q_OBJECT
@@ -45,6 +47,7 @@ public:
 	[[nodiscard]] PackManager *packManager() const { return _packManager.get(); }
 	[[nodiscard]] SmileyManager *smileyManager() const { return _smileyManager.get(); }
 	[[nodiscard]] SoundManager *soundManager() const { return _soundManager.get(); }
+	[[nodiscard]] UpdateManager *updateManager() const { return _updateManager.get(); }
 
 	ContactListWindow *contactListWindow() const;
 	PopupToast *popupToast() const;
@@ -57,6 +60,8 @@ public:
 	void showHistory(PeerKey peerId = 0);
 	void showPackSetup();
 	void maybePromptFirstRunPackSetup();
+	void showUpdates(bool triggerCheck = true);
+	void maybeAutoCheckUpdates();
 	void showLoginWindow();
 	void showPopup(const ChatKey &chat, const QString &senderName, const QString &text, bool autoHide = true);
 
@@ -82,7 +87,9 @@ private:
 	std::unique_ptr<PackManager> _packManager;
 	std::unique_ptr<SmileyManager> _smileyManager;
 	std::unique_ptr<SoundManager> _soundManager;
+	std::unique_ptr<UpdateManager> _updateManager;
 	QPointer<PackSetupDialog> _packSetupDialog;
+	QPointer<UpdateDialog> _updateDialog;
 
 	std::unique_ptr<ContactListWindow> _contactList;
 	std::unique_ptr<PopupToast> _popup;

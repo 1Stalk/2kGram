@@ -836,6 +836,7 @@ void ContactListWindow::setupMenus() {
 	_mainMenu->addSeparator();
 	_mainMenu->addAction(Theme::icon(Theme::IconId::Smiley), QStringLiteral("Смайлы Kolobok и звуки QIP..."), this, &ContactListWindow::packSetupRequested);
 	_mainMenu->addAction(Theme::icon(Theme::IconId::Preferences), QStringLiteral("Настройки NostalgyGram..."), this, &ContactListWindow::preferencesRequested);
+	_mainMenu->addAction(Theme::icon(Theme::IconId::AppLogo), QStringLiteral("Проверить обновления..."), this, &ContactListWindow::checkUpdatesRequested);
 	_mainMenu->addAction(Theme::icon(Theme::IconId::AboutOrMenu), QStringLiteral("Нативные настройки Telegram..."), this, [this] {
 		if (_backend) _backend->openNativeSettings();
 	});

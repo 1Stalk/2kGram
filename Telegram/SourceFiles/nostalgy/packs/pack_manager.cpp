@@ -318,16 +318,16 @@ bool PackManager::replaceDirectory(const QString &srcDir, const QString &dstDir,
 	return true;
 }
 
-bool PackManager::extractZipFile(const QString &zipPath, const QString &targetDir, QString *errorOut) {
+bool PackManager::extractZipFile(const QString &zipPath, const QString &targetDir, QString *errorOut, qint64 maxEntryBytes) {
 	QFile f(zipPath);
 	if (!f.open(QIODevice::ReadOnly)) {
 		if (errorOut) *errorOut = QStringLiteral("Не удалось прочитать ZIP файл: %1").arg(zipPath);
 		return false;
 	}
-	return extractZipBytes(f.readAll(), targetDir, errorOut);
+	return extractZipBytes(f.readAll(), targetDir, errorOut, maxEntryBytes);
 }
 
-bool PackManager::extractZipBytes(const QByteArray &zipBytes, const QString &targetDir, QString *errorOut) {
+bool PackManager::extractZipBytes(const QByteArray &zipBytes, const QString &targetDir, QString *errorOut, qint64 maxEntryBytes) {
 	if (zipBytes.isEmpty()) {
 		if (errorOut) *errorOut = QStringLiteral("Пустой ZIP архив.");
 		return false;
@@ -341,7 +341,7 @@ bool PackManager::extractZipBytes(const QByteArray &zipBytes, const QString &tar
 		if (errorOut) *errorOut = QStringLiteral("Повреждённый или неподдерживаемый ZIP архив.");
 		return false;
 	}
-	constexpr auto kMaxEntryBytes = 25 * 1024 * 1024;
+	const qint64 entryLimit = maxEntryBytes > 0 ? maxEntryBytes : (25LL * 1024 * 1024);
 	do {
 		const QString rawName = zip.getCurrentFileName();
 		QString relName = rawName;
@@ -357,7 +357,7 @@ bool PackManager::extractZipBytes(const QByteArray &zipBytes, const QString &tar
 				if (errorOut) *errorOut = QStringLiteral("Небезопасный путь в архиве: %1").arg(rawName);
 				return false;
 			}
-			const QByteArray content = zip.readCurrentFileContent(kMaxEntryBytes);
+			const QByteArray content = zip.readCurrentFileContent(entryLimit);
 			if (zip.error() != UNZ_OK) {
 				if (errorOut) *errorOut = QStringLiteral("Ошибка чтения файла в архиве: %1").arg(rawName);
 				return false;
