@@ -110,6 +110,12 @@ namespace Webrtc {
 class Environment;
 } // namespace Webrtc
 
+// NostalgyGram begin
+namespace Nostalgy {
+class HostController;
+} // namespace Nostalgy
+// NostalgyGram end
+
 namespace Core {
 
 struct LocalUrlHandler;
@@ -161,6 +167,11 @@ public:
 	[[nodiscard]] Tray &tray() const {
 		return *_tray;
 	}
+	// NostalgyGram begin
+	[[nodiscard]] Nostalgy::HostController *nostalgy() const {
+		return _nostalgy.get();
+	}
+	// NostalgyGram end
 	[[nodiscard]] base::BatterySaving &batterySaving() const {
 		return *_batterySaving;
 	}
@@ -463,6 +474,9 @@ private:
 	base::weak_qptr<Ui::BoxContent> _webProxyFallbackBox;
 
 	const std::unique_ptr<Tray> _tray;
+	// NostalgyGram begin
+	std::unique_ptr<Nostalgy::HostController> _nostalgy;
+	// NostalgyGram end
 
 	std::unique_ptr<Media::Player::FloatController> _floatPlayers;
 	rpl::lifetime _floatPlayerDelegateLifetime;

@@ -7,6 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/notifications_manager.h"
 
+// NostalgyGram begin
+#include "nostalgy/bridge/host_controller.h"
+// NostalgyGram end
+
 #include "base/options.h"
 #include "base/platform/base_platform_info.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -1354,6 +1358,12 @@ Window::SessionController *Manager::openNotificationMessage(
 		}
 		return window;
 	}
+	// NostalgyGram begin
+	if (const auto ng = Core::App().nostalgy(); ng && ng->shouldHideMainWindow()) {
+		ng->openChat(history, messageId);
+		return nullptr;
+	}
+	// NostalgyGram end
 	const auto item = history->owner().message(history->peer, messageId);
 	const auto openExactlyMessage = !history->peer->isBroadcast()
 		&& item

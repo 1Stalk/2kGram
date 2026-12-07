@@ -1,0 +1,1505 @@
+#include "nostalgy/ui/chat_window.h"
+
+#include "nostalgy/model/shell_backend.h"
+#include "nostalgy/packs/smiley_manager.h"
+#include "nostalgy/ui/message_renderer.h"
+#include "nostalgy/ui/smiley_picker_popup.h"
+#include "nostalgy/ui/theme.h"
+#include "nostalgy/ui/widgets.h"
+
+#include <QtCore/QDir>
+#include <QtCore/QEvent>
+#include <QtCore/QFile>
+#include <QtCore/QRegularExpression>
+#include <QtCore/QStandardPaths>
+#include <QtCore/QTextStream>
+#include <QtCore/QUrl>
+#include <QtGui/QAbstractTextDocumentLayout>
+#include <QtGui/QClipboard>
+#include <QtGui/QDesktopServices>
+#include <QtGui/QKeyEvent>
+#include <QtGui/QLinearGradient>
+#include <QtGui/QMouseEvent>
+#include <QtGui/QPainter>
+#include <QtGui/QTextBlock>
+#include <QtGui/QTextCursor>
+#include <QtGui/QTextDocument>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QComboBox>
+#include <QtWidgets/QFileDialog>
+#include <QtWidgets/QGridLayout>
+#include <QtWidgets/QHBoxLayout>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QMenu>
+#include <QtWidgets/QScrollBar>
+#include <QtWidgets/QSplitter>
+#include <QtWidgets/QStackedWidget>
+#include <QtWidgets/QVBoxLayout>
+#include <QtWidgets/QWidgetAction>
+
+namespace Nostalgy {
+
+// --- Gradient Text Views ---
+
+QipGradientTextBrowser::QipGradientTextBrowser(QWidget *parent)
+: QTextBrowser(parent) {
+	setOpenExternalLinks(false);
+	setFrameShape(QFrame::StyledPanel);
+	setStyleSheet(QStringLiteral(
+		"QTextBrowser { border: 1px solid #A0A0A0; background: transparent; color: #000000; font-family: 'Tahoma'; font-size: 8pt; }"
+	));
+	viewport()->setAutoFillBackground(false);
+}
+
+void QipGradientTextBrowser::paintEvent(QPaintEvent *event) {
+	QPainter p(viewport());
+	QLinearGradient grad(0, 0, viewport()->width(), 0);
+	grad.setColorAt(0.0, Theme::Colors::ChatGradLeft);
+	grad.setColorAt(1.0, Theme::Colors::ChatGradRight);
+	p.fillRect(viewport()->rect(), grad);
+	p.end();
+	QTextBrowser::paintEvent(event);
+}
+
+void QipGradientTextBrowser::mousePressEvent(QMouseEvent *event) {
+	if (event->button() == Qt::LeftButton) {
+		const QString href = anchorAt(event->pos());
+		if (href.startsWith(QStringLiteral("nostalgy://"))) {
+			_pressedActionHref = href;
+			event->accept();
+			return;
+		}
+	}
+	_pressedActionHref.clear();
+	QTextBrowser::mousePressEvent(event);
+}
+
+void QipGradientTextBrowser::mouseReleaseEvent(QMouseEvent *event) {
+	if (event->button() == Qt::LeftButton && !_pressedActionHref.isEmpty()) {
+		const QString href = _pressedActionHref;
+		_pressedActionHref.clear();
+		if (anchorAt(event->pos()) == href) {
+			Q_EMIT anchorClicked(QUrl(href));
+		}
+		event->accept();
+		return;
+	}
+	QTextBrowser::mouseReleaseEvent(event);
+}
+
+QipGradientPlainTextEdit::QipGradientPlainTextEdit(QWidget *parent)
+: QPlainTextEdit(parent) {
+	setFrameShape(QFrame::StyledPanel);
+	setStyleSheet(QStringLiteral(
+		"QPlainTextEdit { border: 1px solid #A0A0A0; background: transparent; color: #000000; font-family: 'Tahoma'; font-size: 8pt; }"
+	));
+	viewport()->setAutoFillBackground(false);
+}
+
+void QipGradientPlainTextEdit::paintEvent(QPaintEvent *event) {
+	QPainter p(viewport());
+	QLinearGradient grad(0, 0, viewport()->width(), 0);
+	grad.setColorAt(0.0, Theme::Colors::ChatGradLeft);
+	grad.setColorAt(1.0, Theme::Colors::ChatGradRight);
+	p.fillRect(viewport()->rect(), grad);
+	p.end();
+	QPlainTextEdit::paintEvent(event);
+}
+
+// --- QipChatTabBar ---
+
+QipChatTabBar::QipChatTabBar(QWidget *parent)
+: QWidget(parent) {
+	setFixedHeight(24);
+	setMouseTracking(true);
+	setFont(Theme::uiFont(8, false));
+}
+
+void QipChatTabBar::setTabs(const QVector<TabEntry> &tabs, const ChatKey &activeChat) {
+	_tabs = tabs;
+	_activeChat = activeChat;
+	update();
+}
+
+QVector<QipChatTabBar::TabLayout> QipChatTabBar::computeLayouts() const {
+	QVector<TabLayout> layouts;
+	layouts.reserve(_tabs.size());
+	const QFontMetrics fm(font());
+	int x = 3;
+	for (const auto &t : _tabs) {
+		const bool active = (t.chat == _activeChat);
+		const int textW = qMin(132, fm.horizontalAdvance(t.title));
+		const int w = qMax(72, 22 + textW + (active ? 22 : 10));
+		const QRect r(x, active ? 1 : 3, w, active ? height() - 1 : height() - 3);
+		const QRect closeR = active ? QRect(r.right() - 16, r.top() + 4, 13, 13) : QRect();
+		layouts.append({ r, closeR });
+		x += w + 1;
+	}
+	return layouts;
+}
+
+void QipChatTabBar::paintEvent(QPaintEvent *) {
+	QPainter p(this);
+	p.setRenderHint(QPainter::Antialiasing, false);
+	p.fillRect(rect(), Theme::Colors::WindowFace);
+	p.setPen(QColor(0xA0, 0xA0, 0xA0));
+	p.drawLine(0, height() - 1, width(), height() - 1);
+
+	const auto layouts = computeLayouts();
+	const QPixmap closePm = Theme::iconPixmap(Theme::IconId::TabClose, 12);
+
+	for (int i = 0; i < _tabs.size(); ++i) {
+		const auto &t = _tabs[i];
+		const auto &lay = layouts[i];
+		const bool active = (t.chat == _activeChat);
+		const bool hover = (i == _hoverTab);
+
+		QLinearGradient grad(0, lay.rect.top(), 0, lay.rect.bottom());
+		if (active) {
+			grad.setColorAt(0.0, QColor(0xFC, 0xFC, 0xFC));
+			grad.setColorAt(1.0, Theme::Colors::WindowFace);
+		} else if (hover) {
+			grad.setColorAt(0.0, QColor(0xF6, 0xFA, 0xFF));
+			grad.setColorAt(1.0, QColor(0xDC, 0xEA, 0xF8));
+		} else {
+			grad.setColorAt(0.0, QColor(0xEC, 0xEC, 0xEC));
+			grad.setColorAt(1.0, QColor(0xDC, 0xDC, 0xDC));
+		}
+
+		p.fillRect(lay.rect, grad);
+		p.setPen(active ? QColor(0x88, 0x88, 0x88) : QColor(0xB0, 0xB0, 0xB0));
+		p.drawLine(lay.rect.left(), lay.rect.bottom(), lay.rect.left(), lay.rect.top() + 2);
+		p.drawPoint(lay.rect.left() + 1, lay.rect.top() + 1);
+		p.drawLine(lay.rect.left() + 2, lay.rect.top(), lay.rect.right() - 2, lay.rect.top());
+		p.drawPoint(lay.rect.right() - 1, lay.rect.top() + 1);
+		p.drawLine(lay.rect.right(), lay.rect.top() + 2, lay.rect.right(), lay.rect.bottom());
+
+		if (active) {
+			p.setPen(Theme::Colors::WindowFace);
+			p.drawLine(lay.rect.left() + 1, height() - 1, lay.rect.right() - 1, height() - 1);
+		}
+
+		const QPixmap ico = Theme::iconPixmap(
+			t.hasUnread ? Theme::IconId::IncomingMessage : Theme::statusIconId(t.status), 14);
+		p.drawPixmap(lay.rect.left() + 4, lay.rect.top() + (lay.rect.height() - ico.height()) / 2, ico);
+
+		p.setFont(Theme::uiFont(8, active || t.hasUnread));
+		p.setPen(QColor(0x00, 0x00, 0x00));
+		const int rightMargin = active ? 20 : 6;
+		const QRect textR(lay.rect.left() + 21, lay.rect.top(), lay.rect.width() - 21 - rightMargin, lay.rect.height());
+		p.drawText(textR, Qt::AlignVCenter | Qt::AlignLeft, p.fontMetrics().elidedText(t.title, Qt::ElideRight, textR.width()));
+
+		if (active && !closePm.isNull()) {
+			p.drawPixmap(lay.closeRect.topLeft(), closePm);
+		}
+	}
+}
+
+void QipChatTabBar::mousePressEvent(QMouseEvent *event) {
+	const auto layouts = computeLayouts();
+	for (int i = 0; i < _tabs.size(); ++i) {
+		if (!layouts[i].rect.contains(event->pos())) continue;
+		if (event->button() == Qt::MiddleButton) {
+			Q_EMIT tabCloseRequested(_tabs[i].chat);
+			return;
+		}
+		if (event->button() == Qt::LeftButton) {
+			if (!layouts[i].closeRect.isNull() && layouts[i].closeRect.contains(event->pos())) {
+				Q_EMIT tabCloseRequested(_tabs[i].chat);
+			} else {
+				Q_EMIT tabSelected(_tabs[i].chat);
+			}
+			return;
+		}
+	}
+}
+
+void QipChatTabBar::mouseMoveEvent(QMouseEvent *event) {
+	const auto layouts = computeLayouts();
+	int nextHover = -1;
+	for (int i = 0; i < _tabs.size(); ++i) {
+		if (layouts[i].rect.contains(event->pos())) {
+			nextHover = i;
+			break;
+		}
+	}
+	if (nextHover != _hoverTab) {
+		_hoverTab = nextHover;
+		update();
+	}
+}
+
+void QipChatTabBar::leaveEvent(QEvent *) {
+	if (_hoverTab != -1) {
+		_hoverTab = -1;
+		update();
+	}
+}
+
+// --- ChatPaneWidget ---
+
+ChatPaneWidget::ChatPaneWidget(const ChatKey &chat, IShellBackend *backend, QWidget *parent)
+: QWidget(parent)
+, _chat(chat)
+, _backend(backend) {
+	setupUi();
+	updateHeader();
+	refreshTopicSelector();
+	reloadMessages();
+
+	if (_backend) {
+		connect(_backend, &IShellBackend::contactUpdated, this, [this](PeerKey id) {
+			if (id == _chat.peerId) updateHeader();
+		});
+		connect(_backend, &IShellBackend::topicsChanged, this, [this](PeerKey id) {
+			if (id == _chat.peerId) {
+				refreshTopicSelector();
+				updateHeader();
+			}
+		});
+		connect(_backend, &IShellBackend::messageAdded, this, [this](const ChatKey &key, const MessageItem &msg) {
+			if (key == _chat) appendMessageHtml(msg);
+		});
+		connect(_backend, &IShellBackend::messageUpdated, this, [this](const ChatKey &key, const MessageItem &) {
+			if (key == _chat) reloadMessages();
+		});
+		connect(_backend, &IShellBackend::voicePlaybackStateChanged, this,
+			[this](PeerKey peerId, MessageKey msgId, bool playing, const QString &progressText) {
+				if (peerId != _chat.peerId || !_historyView) return;
+				const auto it = _renderedMessages.find(msgId);
+				if (it == _renderedMessages.end()) return;
+				it->isVoicePlaying = playing;
+				it->voiceProgressText = progressText;
+				auto *sb = _historyView->verticalScrollBar();
+				const int savedScroll = sb ? sb->value() : 0;
+				_reloadingHistory = true;
+				MessageRenderer::updateVoiceLabelInPlace(
+					_historyView->document(),
+					msgId,
+					it->attachmentTitle,
+					it->attachmentMeta,
+					playing,
+					progressText);
+				if (sb) {
+					sb->setValue(qMin(savedScroll, sb->maximum()));
+				}
+				_reloadingHistory = false;
+			});
+	}
+}
+
+ChatPaneWidget::~ChatPaneWidget() {
+	updateAnimatorAttachment(false);
+}
+
+void ChatPaneWidget::setupUi() {
+	setFont(Theme::uiFont(8, false));
+
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(4, 3, 4, 4);
+	root->setSpacing(3);
+
+	// 1. Top contact header (hidden in Compact Mode)
+	_topHeader = new QWidget(this);
+	auto *hdrLay = new QHBoxLayout(_topHeader);
+	hdrLay->setContentsMargins(0, 0, 0, 2);
+	hdrLay->setSpacing(4);
+
+	_avatarLabel = new QLabel(_topHeader);
+	_avatarLabel->setFixedSize(40, 40);
+	_avatarLabel->setAlignment(Qt::AlignCenter);
+	_avatarLabel->setCursor(Qt::PointingHandCursor);
+	_avatarLabel->setToolTip(QStringLiteral("Открыть информацию о профиле"));
+	_avatarLabel->setContentsMargins(0, 0, 0, 0);
+	_avatarLabel->setStyleSheet(QStringLiteral(
+		"QLabel { background: #F8F8F8; border: 1px solid #9A9A9A; padding: 0px; }"
+	));
+	_avatarLabel->setPixmap(Theme::iconPixmap(Theme::IconId::AppLogoLarge, 36));
+	_avatarLabel->installEventFilter(this);
+	hdrLay->addWidget(_avatarLabel);
+
+	auto *infoCol = new QVBoxLayout();
+	infoCol->setContentsMargins(0, 0, 0, 0);
+	infoCol->setSpacing(2);
+
+	auto *fieldsRow = new QHBoxLayout();
+	fieldsRow->setSpacing(4);
+
+	const QString fieldStyle = QStringLiteral(
+		"QLabel { background: #EDEDED; color: #000000; border: 1px solid #B8B8B8; border-bottom-color: #FFFFFF; border-right-color: #FFFFFF; padding: 1px 6px; font-family: 'Tahoma'; font-size: 8pt; }"
+	);
+
+	_nameField = new QLabel(_topHeader);
+	_nameField->setFixedHeight(20);
+	_nameField->setAlignment(Qt::AlignCenter);
+	_nameField->setStyleSheet(fieldStyle);
+	fieldsRow->addWidget(_nameField, 2);
+
+	_handleField = new QLabel(_topHeader);
+	_handleField->setFixedHeight(20);
+	_handleField->setAlignment(Qt::AlignCenter);
+	_handleField->setStyleSheet(fieldStyle);
+	fieldsRow->addWidget(_handleField, 1);
+
+	infoCol->addLayout(fieldsRow);
+
+	auto *subRow = new QHBoxLayout();
+	subRow->setContentsMargins(0, 0, 0, 0);
+	subRow->setSpacing(4);
+
+	_statusLine = new QLabel(_topHeader);
+	_statusLine->setFixedHeight(18);
+	_statusLine->setStyleSheet(QStringLiteral("QLabel { color: #666666; font-family: 'Tahoma'; font-size: 8pt; padding-left: 2px; }"));
+	subRow->addWidget(_statusLine, 1);
+
+	_topicCombo = new QComboBox(_topHeader);
+	_topicCombo->setFixedHeight(19);
+	_topicCombo->setMinimumWidth(140);
+	_topicCombo->setMaximumWidth(210);
+	_topicCombo->setStyleSheet(QStringLiteral(
+		"QComboBox { background: #FFFFFF; color: #004080; border: 1px solid #A0A0A0; padding: 0 4px; font-family: 'Tahoma'; font-size: 8pt; }"
+	));
+	_topicCombo->setVisible(false);
+	connect(_topicCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int idx) {
+		if (_updatingTopicCombo || idx < 0) return;
+		const MessageKey topicId = _topicCombo->itemData(idx).toLongLong();
+		if (topicId != _chat.topicRootId) {
+			Q_EMIT switchTopicRequested(ChatKey{ _chat.peerId, topicId });
+		}
+	});
+	subRow->addWidget(_topicCombo);
+
+	infoCol->addLayout(subRow);
+	hdrLay->addLayout(infoCol, 1);
+
+	auto *rightBtns = new QVBoxLayout();
+	rightBtns->setContentsMargins(0, 0, 0, 0);
+	rightBtns->setSpacing(2);
+	auto *rightTop = new QHBoxLayout();
+	rightTop->setSpacing(2);
+
+	_btnUserInfo = new QipToolButton(_topHeader);
+	_btnUserInfo->setIcon(Theme::icon(Theme::IconId::UserInfo));
+	_btnUserInfo->setToolTip(QStringLiteral("Информация о контакте / группе / канале"));
+	connect(_btnUserInfo, &QToolButton::clicked, this, [this] { Q_EMIT userDetailsRequested(_chat.peerId); });
+	rightTop->addWidget(_btnUserInfo);
+
+	_btnModeToggle = new QipToolButton(_topHeader);
+	_btnModeToggle->setIcon(Theme::icon(Theme::IconId::ModeToggle));
+	_btnModeToggle->setToolTip(QStringLiteral("Переключить режим: Окно с вкладками / Отдельные окна"));
+	connect(_btnModeToggle, &QToolButton::clicked, this, &ChatPaneWidget::toggleWindowModeRequested);
+	rightTop->addWidget(_btnModeToggle);
+
+	rightBtns->addLayout(rightTop);
+	rightBtns->addStretch(1);
+	hdrLay->addLayout(rightBtns);
+
+	root->addWidget(_topHeader);
+
+	// 2. Splitter: Message history + middle toolbar + input
+	auto *splitter = new QSplitter(Qt::Vertical, this);
+	splitter->setHandleWidth(4);
+	splitter->setChildrenCollapsible(false);
+	splitter->setStyleSheet(QStringLiteral("QSplitter::handle { background: #F0F0F0; }"));
+
+	_historyView = new QipGradientTextBrowser(splitter);
+	_historyView->setOpenLinks(false);
+	_historyView->setContextMenuPolicy(Qt::CustomContextMenu);
+	connect(_historyView, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
+		MessageRenderer::handleAnchorClick(url, _backend, _chat);
+	});
+	connect(_historyView, &QWidget::customContextMenuRequested, this, &ChatPaneWidget::showHistoryContextMenu);
+	_historyView->viewport()->installEventFilter(this);
+
+	_scrollDownBtn = new QipScrollDownButton(_historyView->viewport());
+	_scrollDownBtn->hide();
+	connect(_scrollDownBtn, &QToolButton::clicked, this, &ChatPaneWidget::scrollToBottom);
+
+	if (auto *sb = _historyView->verticalScrollBar()) {
+		connect(sb, &QScrollBar::valueChanged, this, [this](int value) {
+			updateScrollDownButtonVisibility();
+			if (_reloadingHistory || !_backend) return;
+			auto *bar = _historyView->verticalScrollBar();
+			if (bar && bar->maximum() > 0 && value <= 36
+				&& _backend->hasMoreOlderMessages(_chat)
+				&& !_backend->isLoadingOlderMessages(_chat)) {
+				_backend->loadOlderMessages(_chat);
+			}
+		});
+		connect(sb, &QScrollBar::rangeChanged, this, [this](int, int) {
+			updateScrollDownButtonVisibility();
+		});
+	}
+
+	splitter->addWidget(_historyView);
+
+	// Lower container holds middle toolbar + input box (or read-only channel bar)
+	auto *lowerBox = new QWidget(splitter);
+	auto *lowerLay = new QVBoxLayout(lowerBox);
+	lowerLay->setContentsMargins(0, 0, 0, 0);
+	lowerLay->setSpacing(3);
+
+	// 3. Middle toolbar (always visible in both Normal & Compact modes!)
+	auto *midBar = new QHBoxLayout();
+	midBar->setContentsMargins(0, 1, 0, 1);
+	midBar->setSpacing(2);
+
+	_charCountLabel = new QLabel(QStringLiteral("0"), lowerBox);
+	_charCountLabel->setFixedSize(34, 19);
+	_charCountLabel->setAlignment(Qt::AlignCenter);
+	_charCountLabel->setStyleSheet(QStringLiteral(
+		"QLabel { background: #EDEDED; color: #000000; border: 1px solid #B0B0B0; font-family: 'Tahoma'; font-size: 8pt; }"
+	));
+	midBar->addWidget(_charCountLabel);
+
+	_btnSmiley = new QipToolButton(lowerBox);
+	_btnSmiley->setIcon(Theme::icon(Theme::IconId::Smiley));
+	_btnSmiley->setToolTip(QStringLiteral("Смайлы"));
+	connect(_btnSmiley, &QToolButton::clicked, this, &ChatPaneWidget::showSmileyPopup);
+	midBar->addWidget(_btnSmiley);
+
+	_btnQuote = new QipToolButton(lowerBox);
+	_btnQuote->setIcon(Theme::icon(Theme::IconId::Quote));
+	_btnQuote->setToolTip(QStringLiteral("Цитировать выделенный текст и ответить (Quote & Reply)"));
+	connect(_btnQuote, &QToolButton::clicked, this, [this] {
+		quoteSelectionOrCursor(true);
+	});
+	midBar->addWidget(_btnQuote);
+
+	auto *btnClear = new QipToolButton(lowerBox);
+	btnClear->setIcon(Theme::icon(Theme::IconId::ClearChat));
+	btnClear->setToolTip(QStringLiteral("Очистить поле ввода"));
+	connect(btnClear, &QToolButton::clicked, this, [this] { _inputEdit->clear(); });
+	midBar->addWidget(btnClear);
+
+	auto *btnHist = new QipToolButton(lowerBox);
+	btnHist->setIcon(Theme::icon(Theme::IconId::History));
+	btnHist->setToolTip(QStringLiteral("История сообщений"));
+	connect(btnHist, &QToolButton::clicked, this, [this] { Q_EMIT historyRequested(_chat.peerId); });
+	midBar->addWidget(btnHist);
+
+	auto *btnSave = new QipToolButton(lowerBox);
+	btnSave->setIcon(Theme::icon(Theme::IconId::SaveChat));
+	btnSave->setToolTip(QStringLiteral("Сохранить переписку"));
+	connect(btnSave, &QToolButton::clicked, this, &ChatPaneWidget::saveHistoryToFile);
+	midBar->addWidget(btnSave);
+
+	_typingBar = new QLabel(QStringLiteral("..."), lowerBox);
+	_typingBar->setFixedHeight(19);
+	_typingBar->setAlignment(Qt::AlignCenter);
+	_typingBar->setStyleSheet(QStringLiteral(
+		"QLabel { background: #EAEAEA; color: #333333; border: 1px solid #C0C0C0; font-family: 'Tahoma'; font-size: 8pt; }"
+	));
+	midBar->addWidget(_typingBar, 1);
+
+	_btnCompactToggle = new QipToolButton(lowerBox);
+	_btnCompactToggle->setCheckable(true);
+	_btnCompactToggle->setIcon(Theme::icon(Theme::IconId::CompactToggle));
+	_btnCompactToggle->setToolTip(QStringLiteral("Вкл/выкл компактный режим окна"));
+	connect(_btnCompactToggle, &QToolButton::clicked, this, &ChatPaneWidget::toggleCompactModeRequested);
+	midBar->addWidget(_btnCompactToggle);
+
+	auto *btnMidClose = new QipToolButton(lowerBox);
+	btnMidClose->setIcon(Theme::icon(Theme::IconId::CloseBtn));
+	btnMidClose->setToolTip(QStringLiteral("Закрыть диалог"));
+	connect(btnMidClose, &QToolButton::clicked, this, [this] { Q_EMIT closeRequested(_chat); });
+	midBar->addWidget(btnMidClose);
+
+	lowerLay->addLayout(midBar);
+
+	// 4. Input box (for writable chats) + Read-only banner (for broadcast channels)
+	_inputContainer = new QWidget(lowerBox);
+	auto *inpLay = new QVBoxLayout(_inputContainer);
+	inpLay->setContentsMargins(0, 0, 0, 0);
+	inpLay->setSpacing(2);
+
+	_replyBanner = new QWidget(_inputContainer);
+	_replyBanner->setObjectName(QStringLiteral("QipReplyBanner"));
+	_replyBanner->setStyleSheet(QStringLiteral(
+		"QWidget#QipReplyBanner { background: #EBF4FD; border: 1px solid #96B8DC; border-left: 3px solid #357EC9; }"
+	));
+	auto *repLay = new QHBoxLayout(_replyBanner);
+	repLay->setContentsMargins(6, 2, 4, 2);
+	repLay->setSpacing(4);
+	_replyBannerLabel = new QLabel(_replyBanner);
+	_replyBannerLabel->setStyleSheet(QStringLiteral("QLabel { color: #163C66; font-family: 'Tahoma'; font-size: 8pt; background: transparent; border: none; }"));
+	_replyBannerLabel->setTextFormat(Qt::RichText);
+	_replyBannerLabel->setWordWrap(false);
+	repLay->addWidget(_replyBannerLabel, 1);
+	auto *btnCancelReply = new QipToolButton(_replyBanner);
+	btnCancelReply->setFixedSize(18, 18);
+	btnCancelReply->setIcon(Theme::icon(Theme::IconId::CloseBtn));
+	btnCancelReply->setToolTip(QStringLiteral("Отменить ответ / цитату (Esc)"));
+	connect(btnCancelReply, &QToolButton::clicked, this, &ChatPaneWidget::clearPendingReply);
+	repLay->addWidget(btnCancelReply);
+	_replyBanner->setVisible(false);
+	inpLay->addWidget(_replyBanner);
+
+	_inputEdit = new QipGradientPlainTextEdit(_inputContainer);
+	_inputEdit->setMinimumHeight(52);
+	_inputEdit->installEventFilter(this);
+	connect(_inputEdit, &QPlainTextEdit::textChanged, this, [this] {
+		_charCountLabel->setText(QString::number(_inputEdit->toPlainText().size()));
+	});
+	inpLay->addWidget(_inputEdit, 1);
+	lowerLay->addWidget(_inputContainer, 1);
+
+	_readOnlyBanner = new QWidget(lowerBox);
+	auto *roLay = new QHBoxLayout(_readOnlyBanner);
+	roLay->setContentsMargins(6, 6, 6, 6);
+	roLay->setSpacing(8);
+	auto *roLbl = new QLabel(QStringLiteral("Канал только для чтения — отправка сообщений отключена."), _readOnlyBanner);
+	roLbl->setStyleSheet(QStringLiteral("QLabel { color: #506478; font-style: italic; }"));
+	roLay->addWidget(roLbl, 1);
+	_btnChannelMute = new QipActionButton(QStringLiteral("Без звука"), _readOnlyBanner);
+	_btnChannelMute->setFixedWidth(120);
+	connect(_btnChannelMute, &QPushButton::clicked, this, [this] {
+		if (!_backend) return;
+		const auto info = _backend->contact(_chat.peerId);
+		_backend->setChatMuted(_chat.peerId, !info.isMuted);
+	});
+	roLay->addWidget(_btnChannelMute);
+	_readOnlyBanner->setVisible(false);
+	lowerLay->addWidget(_readOnlyBanner);
+
+	splitter->addWidget(lowerBox);
+	splitter->setStretchFactor(0, 4);
+	splitter->setStretchFactor(1, 1);
+	splitter->setSizes({ 310, 95 });
+	root->addWidget(splitter, 1);
+
+	// 5. Bottom action bar (hidden in Compact Mode)
+	_bottomBar = new QWidget(this);
+	auto *botLay = new QHBoxLayout(_bottomBar);
+	botLay->setContentsMargins(0, 2, 0, 0);
+	botLay->setSpacing(4);
+
+	auto *miniLogo = new QLabel(_bottomBar);
+	miniLogo->setFixedSize(36, 30);
+	miniLogo->setAlignment(Qt::AlignCenter);
+	miniLogo->setStyleSheet(QStringLiteral("QLabel { background: #F8F8F8; border: 1px solid #C0C0C0; }"));
+	miniLogo->setPixmap(Theme::iconPixmap(Theme::IconId::AppLogoLarge, 26));
+	botLay->addWidget(miniLogo);
+
+	_closeButton = new QipActionButton(QStringLiteral("Закрыть"), _bottomBar);
+	_closeButton->setFixedWidth(84);
+	_closeButton->setIcon(Theme::icon(Theme::IconId::CloseBtn));
+	connect(_closeButton, &QPushButton::clicked, this, [this] { Q_EMIT closeRequested(_chat); });
+	botLay->addWidget(_closeButton);
+
+	// Replaced duplicate UserInfo button with Attach Photo / File button!
+	_btnAttach = new QipToolButton(_bottomBar);
+	_btnAttach->setIcon(Theme::icon(Theme::IconId::AddContact));
+	_btnAttach->setToolTip(QStringLiteral("Прикрепить фото или файл"));
+	connect(_btnAttach, &QToolButton::clicked, this, &ChatPaneWidget::showAttachMenu);
+	botLay->addWidget(_btnAttach);
+
+	auto *btnQuickPrefs = new QipToolButton(_bottomBar);
+	btnQuickPrefs->setIcon(Theme::icon(Theme::IconId::Preferences));
+	btnQuickPrefs->setToolTip(QStringLiteral("Настройки NostalgyGram"));
+	connect(btnQuickPrefs, &QToolButton::clicked, this, &ChatPaneWidget::preferencesRequested);
+	botLay->addWidget(btnQuickPrefs);
+
+	auto *btnQuickMode = new QipToolButton(_bottomBar);
+	btnQuickMode->setIcon(Theme::icon(Theme::IconId::ModeToggle));
+	btnQuickMode->setToolTip(QStringLiteral("Переключить Вкладки / Отдельные окна"));
+	connect(btnQuickMode, &QToolButton::clicked, this, &ChatPaneWidget::toggleWindowModeRequested);
+	botLay->addWidget(btnQuickMode);
+
+	botLay->addStretch(1);
+
+	_sendButton = new QipActionButton(QStringLiteral("Отправить"), _bottomBar);
+	_sendButton->setFixedWidth(92);
+	_sendButton->setIcon(Theme::icon(Theme::IconId::SendBtn));
+	_sendButton->setToolTip(QStringLiteral("Отправить сообщение (Enter)"));
+	connect(_sendButton, &QPushButton::clicked, this, &ChatPaneWidget::sendCurrentInput);
+	botLay->addWidget(_sendButton);
+
+	root->addWidget(_bottomBar);
+}
+
+void ChatPaneWidget::setCompactMode(bool compact) {
+	_compact = compact;
+	_topHeader->setVisible(!compact);
+	_bottomBar->setVisible(!compact);
+	_btnCompactToggle->setChecked(compact);
+}
+
+void ChatPaneWidget::setSendOnEnter(bool sendOnEnter) {
+	_sendOnEnter = sendOnEnter;
+	if (_sendButton) {
+		_sendButton->setToolTip(_sendOnEnter
+			? QStringLiteral("Отправить сообщение (Enter; Shift+Enter — новая строка)")
+			: QStringLiteral("Отправить сообщение (Ctrl+Enter; Enter — новая строка)"));
+	}
+}
+
+void ChatPaneWidget::setSmileyManager(SmileyManager *smilies) {
+	if (_smilies == smilies) return;
+	if (_smilies) {
+		updateAnimatorAttachment(false);
+		disconnect(_smilies, nullptr, this, nullptr);
+	}
+	_smilies = smilies;
+	if (_smilies) {
+		connect(_smilies, &SmileyManager::frameTick, this, &ChatPaneWidget::onSmileyFrameTick);
+		connect(_smilies, &SmileyManager::packReloaded, this, [this] {
+			reloadMessages();
+		});
+	}
+	reloadMessages();
+}
+
+void ChatPaneWidget::setSmileyOptions(bool convertOnSend, bool renderUnicodeAsKolobok) {
+	const bool changedRender = (_renderEmojiAsKolobok != renderUnicodeAsKolobok);
+	_convertSmiliesToEmojiOnSend = convertOnSend;
+	_renderEmojiAsKolobok = renderUnicodeAsKolobok;
+	if (changedRender) {
+		reloadMessages();
+	}
+}
+
+void ChatPaneWidget::updateAnimatorAttachment(bool wantActive) {
+	if (!_smilies || _animatorAcquired == wantActive) return;
+	_animatorAcquired = wantActive;
+	if (wantActive) {
+		_smilies->acquireAnimator();
+	} else {
+		_smilies->releaseAnimator();
+	}
+}
+
+void ChatPaneWidget::onSmileyFrameTick(const QSet<QString> &changedIds) {
+	if (!_smilies || !_historyView || !isVisible() || _activeSmileyIds.isEmpty()) {
+		return;
+	}
+	auto *doc = _historyView->document();
+	if (!doc) return;
+	bool anyUpdated = false;
+	for (const QString &id : changedIds) {
+		if (_activeSmileyIds.contains(id)) {
+			const QImage img = _smilies->currentImage(id);
+			if (!img.isNull()) {
+				doc->addResource(QTextDocument::ImageResource, QUrl(SmileyManager::resourceUri(id)), img);
+				anyUpdated = true;
+			}
+		}
+	}
+	if (anyUpdated) {
+		_historyView->viewport()->update();
+	}
+}
+
+void ChatPaneWidget::setWindowModeIcon(ChatWindowMode mode) {
+	_btnModeToggle->setChecked(mode == ChatWindowMode::Tabbed);
+}
+
+void ChatPaneWidget::updateHeader() {
+	if (!_backend) return;
+	const auto info = _backend->contact(_chat.peerId);
+	const QString title = _chat.isTopic() ? _backend->chatTitle(_chat) : info.displayName;
+	_nameField->setText(title);
+	_handleField->setText(info.username.isEmpty() ? QString::number(_chat.peerId) : info.username);
+
+	if (!info.avatar.isNull()) {
+		_avatarLabel->setPixmap(QPixmap::fromImage(
+			info.avatar.scaled(38, 38, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation)));
+	} else {
+		_avatarLabel->setPixmap(Theme::iconPixmap(Theme::IconId::AppLogoLarge, 36));
+	}
+
+	QString statusLine = info.statusText.isEmpty() ? Theme::statusLabelRu(info.status) : info.statusText;
+	if (info.kind == ContactKind::Group && info.membersCount > 0) {
+		statusLine = info.onlineCount > 0
+			? QStringLiteral("%1 участников, %2 в сети").arg(info.membersCount).arg(info.onlineCount)
+			: QStringLiteral("%1 участников").arg(info.membersCount);
+	} else if (info.kind == ContactKind::Channel && info.membersCount > 0) {
+		statusLine = QStringLiteral("Канал • %1 подписчиков").arg(info.membersCount);
+	}
+	_statusLine->setText(statusLine);
+
+	if (!info.typingText.isEmpty()) {
+		_typingBar->setText(info.typingText);
+	} else if (info.isTyping) {
+		_typingBar->setText(QStringLiteral("%1 печатает...").arg(info.displayName));
+	} else {
+		_typingBar->setText(QStringLiteral("..."));
+	}
+
+	// Read-only channel toggle
+	const bool ro = info.isReadOnlyChannel;
+	_inputContainer->setVisible(!ro);
+	_readOnlyBanner->setVisible(ro);
+	_btnAttach->setEnabled(!ro);
+	_sendButton->setEnabled(!ro);
+	_btnSmiley->setEnabled(!ro);
+	if (_btnQuote) _btnQuote->setEnabled(!ro);
+	if (ro) clearPendingReply();
+	if (ro && _btnChannelMute) {
+		_btnChannelMute->setText(info.isMuted ? QStringLiteral("Вкл. звук") : QStringLiteral("Без звука"));
+		_btnChannelMute->setIcon(Theme::icon(info.isMuted ? Theme::IconId::SoundToggle : Theme::IconId::SoundMuted));
+	}
+}
+
+void ChatPaneWidget::refreshTopicSelector() {
+	if (!_backend || !_topicCombo) return;
+	const auto info = _backend->contact(_chat.peerId);
+	if (!info.isForum) {
+		_topicCombo->setVisible(false);
+		return;
+	}
+	const auto topics = _backend->topics(_chat.peerId);
+	if (topics.isEmpty()) {
+		_backend->requestTopics(_chat.peerId);
+		_topicCombo->setVisible(false);
+		return;
+	}
+
+	_updatingTopicCombo = true;
+	_topicCombo->clear();
+	int curIdx = -1;
+	for (int i = 0; i < topics.size(); ++i) {
+		const auto &t = topics[i];
+		const QString label = t.unreadCount > 0
+			? QStringLiteral("# %1 (%2)").arg(t.title).arg(t.unreadCount)
+			: QStringLiteral("# %1").arg(t.title);
+		_topicCombo->addItem(label, QVariant::fromValue<qlonglong>(t.topicRootId));
+		if (t.topicRootId == _chat.topicRootId) {
+			curIdx = i;
+		}
+	}
+	if (curIdx >= 0) {
+		_topicCombo->setCurrentIndex(curIdx);
+	}
+	_topicCombo->setVisible(true);
+	_updatingTopicCombo = false;
+}
+
+void ChatPaneWidget::setTypingText(const QString &text) {
+	_typingBar->setText(text.isEmpty() ? QStringLiteral("...") : text);
+}
+
+void ChatPaneWidget::focusInput() {
+	if (_inputEdit && _inputEdit->isVisible()) {
+		_inputEdit->setFocus();
+	}
+}
+
+void ChatPaneWidget::reloadMessages() {
+	auto *sb = _historyView->verticalScrollBar();
+	const bool wasEmpty = _historyView->document()->isEmpty();
+	const int prevVal = sb ? sb->value() : 0;
+	const int prevMax = sb ? sb->maximum() : 0;
+	const int distFromBottom = qMax(0, prevMax - prevVal);
+	const bool wasAtBottom = wasEmpty || !sb || (distFromBottom <= 24);
+
+	_reloadingHistory = true;
+	_historyView->setUpdatesEnabled(false);
+	_historyView->clear();
+	if (!_backend) {
+		_historyView->setUpdatesEnabled(true);
+		_reloadingHistory = false;
+		return;
+	}
+
+	const auto msgs = _backend->messages(_chat);
+	_renderedMessages.clear();
+	_activeSmileyIds.clear();
+	MessageKey newOldestId = 0;
+	for (const auto &m : msgs) {
+		_renderedMessages.insert(m.id, m);
+		if (m.id > 0 && (newOldestId == 0 || m.id < newOldestId)) {
+			newOldestId = m.id;
+		}
+	}
+	const bool prependedOlder = (!wasEmpty && _lastOldestMsgId != 0 && newOldestId != 0 && newOldestId < _lastOldestMsgId);
+	if (newOldestId != 0) {
+		_lastOldestMsgId = newOldestId;
+	}
+
+	QString fullHtml;
+	fullHtml.reserve(msgs.size() * 512);
+	if (_backend->isLoadingOlderMessages(_chat)) {
+		fullHtml += QStringLiteral(
+			"<div style='text-align:center; color:#4A6E94; font-size:7.5pt; padding:3px 0; border-bottom:1px solid #D8E6F4;'>"
+			"Загрузка более ранних сообщений...</div>");
+	}
+
+	for (const auto &msg : msgs) {
+		const bool isHighlighted = (_highlightedMsgId != 0 && msg.id == _highlightedMsgId);
+		fullHtml += MessageRenderer::renderMessageHtml(
+			_historyView->document(),
+			msg,
+			false,
+			isHighlighted,
+			_smilies,
+			_renderEmojiAsKolobok,
+			&_activeSmileyIds);
+	}
+	_historyView->setHtml(fullHtml);
+	updateAnimatorAttachment(isVisible() && !_activeSmileyIds.isEmpty());
+	// Force synchronous document layout so verticalScrollBar()->maximum() is exact before restoring scroll.
+	if (auto *doc = _historyView->document()) {
+		doc->setTextWidth(_historyView->viewport()->width());
+		if (auto *layout = doc->documentLayout()) {
+			(void)layout->documentSize();
+		}
+	}
+
+	if (_pendingJumpMsgId != 0 && _renderedMessages.contains(_pendingJumpMsgId)) {
+		const QString anchor = QStringLiteral("msg_%1").arg(_pendingJumpMsgId);
+		_historyView->scrollToAnchor(anchor);
+		_pendingJumpMsgId = 0;
+	} else if (sb) {
+		if (prependedOlder) {
+			sb->setValue(qMax(0, sb->maximum() - distFromBottom));
+		} else if (wasAtBottom) {
+			sb->setValue(sb->maximum());
+		} else {
+			sb->setValue(qMin(prevVal, sb->maximum()));
+		}
+	}
+	_historyView->setUpdatesEnabled(true);
+	_reloadingHistory = false;
+	repositionScrollDownButton();
+	updateScrollDownButtonVisibility();
+}
+
+void ChatPaneWidget::jumpToMessage(MessageKey msgId) {
+	if (msgId == 0) return;
+	_highlightedMsgId = msgId;
+	_pendingJumpMsgId = msgId;
+	if (_renderedMessages.contains(msgId)) {
+		reloadMessages();
+	} else if (_backend) {
+		_backend->loadMessagesAround(_chat, msgId);
+	}
+}
+
+void ChatPaneWidget::setPendingReply(const ReplyQuote &reply) {
+	_pendingReply = reply;
+	updateReplyBanner();
+}
+
+void ChatPaneWidget::clearPendingReply() {
+	if (!_pendingReply.isValid()) return;
+	_pendingReply = ReplyQuote{};
+	updateReplyBanner();
+}
+
+void ChatPaneWidget::updateReplyBanner() {
+	if (!_replyBanner || !_replyBannerLabel) return;
+	if (!_pendingReply.isValid()) {
+		_replyBanner->setVisible(false);
+		return;
+	}
+	const QString sender = _pendingReply.senderName.isEmpty()
+		? QStringLiteral("сообщение")
+		: _pendingReply.senderName.toHtmlEscaped();
+	if (!_pendingReply.quoteText.trimmed().isEmpty()) {
+		QString snippet = _pendingReply.quoteText.simplified();
+		if (snippet.size() > 72) {
+			snippet = snippet.left(72) + QStringLiteral("...");
+		}
+		_replyBannerLabel->setText(QStringLiteral("<b>Цитата и ответ • %1:</b> <i>«%2»</i>")
+			.arg(sender, snippet.toHtmlEscaped()));
+	} else {
+		QString preview;
+		const auto it = _renderedMessages.constFind(_pendingReply.replyToMsgId);
+		if (it != _renderedMessages.constEnd()) {
+			preview = !it->text.isEmpty() ? it->text.simplified() : it->attachmentTitle;
+			if (preview.size() > 72) {
+				preview = preview.left(72) + QStringLiteral("...");
+			}
+		}
+		if (preview.isEmpty()) {
+			_replyBannerLabel->setText(QStringLiteral("<b>Ответ • %1</b>").arg(sender));
+		} else {
+			_replyBannerLabel->setText(QStringLiteral("<b>Ответ • %1:</b> %2")
+				.arg(sender, preview.toHtmlEscaped()));
+		}
+	}
+	_replyBanner->setVisible(true);
+}
+
+MessageKey ChatPaneWidget::messageIdAtDocPosition(int docPos) const {
+	if (!_historyView) return 0;
+	auto *doc = _historyView->document();
+	if (!doc) return 0;
+
+	QTextBlock block = doc->findBlock(qBound(0, docPos, qMax(0, doc->characterCount() - 1)));
+	while (block.isValid()) {
+		for (auto it = block.begin(); !it.atEnd(); ++it) {
+			const QTextFragment frag = it.fragment();
+			if (!frag.isValid()) continue;
+			const QStringList anchors = frag.charFormat().anchorNames();
+			for (const QString &name : anchors) {
+				if (name.startsWith(QStringLiteral("msg_"))) {
+					bool ok = false;
+					const MessageKey id = name.mid(4).toLongLong(&ok);
+					if (ok && id != 0) {
+						return id;
+					}
+				}
+			}
+		}
+		block = block.previous();
+	}
+	return 0;
+}
+
+void ChatPaneWidget::quoteSelectionOrCursor(bool allowEmptyQuote) {
+	if (!_historyView || !_inputEdit || !_inputEdit->isVisible()) return;
+	const QTextCursor cur = _historyView->textCursor();
+	QString selected = cur.selectedText();
+	selected.replace(QChar(0x2029), QLatin1Char('\n'));
+	selected = selected.trimmed();
+
+	if (selected.isEmpty() && !allowEmptyQuote) {
+		return;
+	}
+
+	MessageKey msgId = messageIdAtDocPosition(cur.hasSelection() ? cur.selectionStart() : cur.position());
+	if (msgId == 0 && !selected.isEmpty()) {
+		for (auto it = _renderedMessages.constBegin(); it != _renderedMessages.constEnd(); ++it) {
+			if (!it->text.isEmpty() && it->text.contains(selected)) {
+				msgId = it.key();
+				break;
+			}
+		}
+	}
+	if (msgId == 0) {
+		return;
+	}
+
+	ReplyQuote rq;
+	rq.replyToMsgId = msgId;
+	const auto it = _renderedMessages.constFind(msgId);
+	if (it != _renderedMessages.constEnd()) {
+		rq.senderName = it->senderName;
+		if (!selected.isEmpty()) {
+			int offset = it->text.indexOf(selected);
+			if (offset < 0 && selected.contains(QLatin1Char('\n'))) {
+				// User may have dragged selection from the "Name (time)" header line into the body.
+				const QString afterFirstLine = selected.mid(selected.indexOf(QLatin1Char('\n')) + 1).trimmed();
+				if (!afterFirstLine.isEmpty()) {
+					const int altOffset = it->text.indexOf(afterFirstLine);
+					if (altOffset >= 0) {
+						selected = afterFirstLine;
+						offset = altOffset;
+					}
+				}
+			}
+			rq.quoteText = selected.left(1024);
+			rq.quoteOffset = qMax(0, offset);
+		}
+	} else if (!selected.isEmpty()) {
+		rq.quoteText = selected.left(1024);
+	}
+
+	setPendingReply(rq);
+	_inputEdit->setFocus();
+}
+
+void ChatPaneWidget::showHistoryContextMenu(const QPoint &pos) {
+	if (!_historyView) return;
+	const QTextCursor cur = _historyView->textCursor();
+	const bool hasSel = cur.hasSelection() && !cur.selectedText().trimmed().isEmpty();
+	const QTextCursor atClick = _historyView->cursorForPosition(pos);
+	const QString anchorHref = _historyView->anchorAt(pos);
+
+	MessageKey mediaMsgId = 0;
+	if (anchorHref.startsWith(QStringLiteral("nostalgy://media/"))
+		|| anchorHref.startsWith(QStringLiteral("nostalgy://voice/"))) {
+		const QUrl u(anchorHref);
+		bool ok = false;
+		const MessageKey parsed = u.path().mid(1).toLongLong(&ok);
+		if (ok && parsed != 0) {
+			mediaMsgId = parsed;
+		}
+	}
+
+	const MessageKey clickMsgId = (mediaMsgId != 0)
+		? mediaMsgId
+		: (hasSel
+			? messageIdAtDocPosition(cur.selectionStart())
+			: messageIdAtDocPosition(atClick.position()));
+	const bool writable = _inputEdit && _inputEdit->isVisible();
+	const auto msgIt = _renderedMessages.constFind(clickMsgId);
+	const bool hasMedia = (msgIt != _renderedMessages.constEnd())
+		&& (msgIt->attachmentKind != AttachmentKind::None);
+	const bool isHttpLink = anchorHref.startsWith(QStringLiteral("http://"))
+		|| anchorHref.startsWith(QStringLiteral("https://"));
+
+	QMenu menu(this);
+	menu.setStyleSheet(Theme::popupMenuStyleSheet());
+
+	QAction *actMediaOpen = nullptr;
+	QAction *actMediaSaveAs = nullptr;
+	QAction *actMediaShowFolder = nullptr;
+	QAction *actOpenUrl = nullptr;
+	QAction *actCopyUrl = nullptr;
+
+	if (hasMedia && _backend) {
+		if (msgIt->attachmentKind == AttachmentKind::Voice) {
+			actMediaOpen = menu.addAction(
+				Theme::icon(Theme::IconId::SoundToggle),
+				msgIt->isVoicePlaying ? QStringLiteral("Пауза") : QStringLiteral("Воспроизвести"));
+		} else {
+			actMediaOpen = menu.addAction(Theme::icon(Theme::IconId::UserInfo), QStringLiteral("Открыть"));
+		}
+		actMediaSaveAs = menu.addAction(Theme::icon(Theme::IconId::SaveChat), QStringLiteral("Сохранить как..."));
+		const QString localPath = _backend->mediaLocalFilePath(_chat, clickMsgId);
+		actMediaShowFolder = menu.addAction(Theme::icon(Theme::IconId::GroupsToggle), QStringLiteral("Показать на диске"));
+		actMediaShowFolder->setEnabled(!localPath.isEmpty());
+		menu.addSeparator();
+	} else if (isHttpLink) {
+		actOpenUrl = menu.addAction(Theme::icon(Theme::IconId::Search), QStringLiteral("Открыть в браузере"));
+		actCopyUrl = menu.addAction(Theme::icon(Theme::IconId::Quote), QStringLiteral("Копировать ссылку"));
+		menu.addSeparator();
+	}
+
+	QAction *actQuoteReply = nullptr;
+	QAction *actReply = nullptr;
+	if (writable && hasSel && clickMsgId != 0) {
+		actQuoteReply = menu.addAction(Theme::icon(Theme::IconId::Quote), QStringLiteral("Цитировать и ответить"));
+	}
+	if (writable && clickMsgId != 0) {
+		actReply = menu.addAction(Theme::icon(Theme::IconId::SendBtn), QStringLiteral("Ответить на сообщение"));
+	}
+	if (actQuoteReply || actReply) {
+		menu.addSeparator();
+	}
+	QAction *actCopy = menu.addAction(QStringLiteral("Копировать"));
+	actCopy->setEnabled(hasSel);
+	QAction *actSelectAll = menu.addAction(QStringLiteral("Выделить всё"));
+
+	QAction *chosen = menu.exec(_historyView->viewport()->mapToGlobal(pos));
+	if (!chosen) return;
+
+	if (chosen == actMediaOpen && _backend) {
+		if (msgIt->attachmentKind == AttachmentKind::Voice) {
+			_backend->toggleVoicePlayback(_chat, clickMsgId);
+		} else {
+			_backend->openMedia(_chat, clickMsgId);
+		}
+	} else if (chosen == actMediaSaveAs && _backend) {
+		const QString suggested = _backend->suggestedMediaFileName(_chat, clickMsgId);
+		const QString baseDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+		const QString dest = QFileDialog::getSaveFileName(
+			this,
+			QStringLiteral("Сохранить как"),
+			QDir(baseDir).filePath(suggested));
+		if (!dest.isEmpty()) {
+			_backend->saveMediaToFile(_chat, clickMsgId, dest);
+		}
+	} else if (chosen == actMediaShowFolder && _backend) {
+		_backend->showMediaInFolder(_chat, clickMsgId);
+	} else if (chosen == actOpenUrl) {
+		QDesktopServices::openUrl(QUrl::fromUserInput(anchorHref));
+	} else if (chosen == actCopyUrl) {
+		if (auto *cb = QApplication::clipboard()) {
+			cb->setText(anchorHref);
+		}
+	} else if (chosen == actQuoteReply) {
+		quoteSelectionOrCursor(false);
+	} else if (chosen == actReply) {
+		ReplyQuote rq;
+		rq.replyToMsgId = clickMsgId;
+		if (msgIt != _renderedMessages.constEnd()) {
+			rq.senderName = msgIt->senderName;
+		}
+		setPendingReply(rq);
+		_inputEdit->setFocus();
+	} else if (chosen == actCopy) {
+		_historyView->copy();
+	} else if (chosen == actSelectAll) {
+		_historyView->selectAll();
+	}
+}
+
+void ChatPaneWidget::appendMessageHtml(const MessageItem &msg) {
+	const QString html = MessageRenderer::renderMessageHtml(
+		_historyView->document(),
+		msg,
+		false,
+		false,
+		_smilies,
+		_renderEmojiAsKolobok,
+		&_activeSmileyIds);
+	_historyView->append(html);
+	updateAnimatorAttachment(isVisible() && !_activeSmileyIds.isEmpty());
+	if (!_reloadingHistory) {
+		auto cursor = _historyView->textCursor();
+		cursor.movePosition(QTextCursor::End);
+		_historyView->setTextCursor(cursor);
+		updateScrollDownButtonVisibility();
+	}
+}
+
+void ChatPaneWidget::repositionScrollDownButton() {
+	if (!_scrollDownBtn || !_historyView) return;
+	const QSize vp = _historyView->viewport()->size();
+	const int x = qMax(4, vp.width() - _scrollDownBtn->width() - 8);
+	const int y = qMax(4, vp.height() - _scrollDownBtn->height() - 8);
+	_scrollDownBtn->move(x, y);
+	_scrollDownBtn->raise();
+}
+
+void ChatPaneWidget::updateScrollDownButtonVisibility() {
+	if (!_scrollDownBtn || !_historyView) return;
+	auto *sb = _historyView->verticalScrollBar();
+	const bool showBtn = sb && sb->maximum() > 40 && (sb->maximum() - sb->value() > 48);
+	if (showBtn) {
+		repositionScrollDownButton();
+		if (!_scrollDownBtn->isVisible()) {
+			_scrollDownBtn->show();
+		}
+	} else if (_scrollDownBtn->isVisible()) {
+		_scrollDownBtn->hide();
+	}
+}
+
+void ChatPaneWidget::scrollToBottom() {
+	if (!_historyView) return;
+	if (auto *sb = _historyView->verticalScrollBar()) {
+		sb->setValue(sb->maximum());
+	}
+	updateScrollDownButtonVisibility();
+}
+
+void ChatPaneWidget::showAttachMenu() {
+	if (!_backend) return;
+	QMenu menu(this);
+	menu.setStyleSheet(Theme::popupMenuStyleSheet());
+	menu.addAction(Theme::icon(Theme::IconId::DetailsHome), QStringLiteral("Отправить фото..."), this, [this] {
+		const QStringList files = QFileDialog::getOpenFileNames(
+			this,
+			QStringLiteral("Выберите фото для отправки"),
+			QString(),
+			QStringLiteral("Изображения (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;Все файлы (*.*)"));
+		if (!files.isEmpty() && _backend) {
+			_backend->sendAttachment(_chat, files, true);
+		}
+	});
+	menu.addAction(Theme::icon(Theme::IconId::SaveChat), QStringLiteral("Отправить файл / документ..."), this, [this] {
+		const QStringList files = QFileDialog::getOpenFileNames(
+			this,
+			QStringLiteral("Выберите файл для отправки"),
+			QString(),
+			QStringLiteral("Все файлы (*.*)"));
+		if (!files.isEmpty() && _backend) {
+			_backend->sendAttachment(_chat, files, false);
+		}
+	});
+	menu.exec(_btnAttach->mapToGlobal(QPoint(0, -menu.sizeHint().height())));
+}
+
+void ChatPaneWidget::saveHistoryToFile() {
+	if (!_backend) return;
+	QString safeName = _backend->chatTitle(_chat);
+	safeName.replace(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|]")), QStringLiteral("_"));
+	const QString path = QFileDialog::getSaveFileName(
+		this,
+		QStringLiteral("Сохранить переписку"),
+		QStringLiteral("%1_history.txt").arg(safeName.isEmpty() ? QStringLiteral("chat") : safeName),
+		QStringLiteral("Text files (*.txt);;All files (*.*)"));
+	if (path.isEmpty()) return;
+
+	QFile f(path);
+	if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+		return;
+	}
+	QTextStream out(&f);
+	for (const auto &m : _backend->messages(_chat)) {
+		out << m.senderName << " (" << m.timestamp.toString(QStringLiteral("HH:mm:ss d/MM/yyyy")) << ")\n";
+		if (!m.text.isEmpty()) {
+			out << m.text << "\n";
+		}
+		if (m.attachmentKind != AttachmentKind::None) {
+			out << "[" << m.attachmentTitle << "]\n";
+		}
+		out << "\n";
+	}
+}
+
+void ChatPaneWidget::sendCurrentInput() {
+	if (!_backend) return;
+	QString text = _inputEdit->toPlainText().trimmed();
+	if (text.isEmpty()) return;
+	if (_convertSmiliesToEmojiOnSend && _smilies && _smilies->hasPack()) {
+		text = _smilies->convertCodesToUnicodeEmoji(text);
+	}
+	const ReplyQuote replyToSend = _pendingReply;
+	clearPendingReply();
+	_backend->sendMessage(_chat, text, replyToSend);
+	_inputEdit->clear();
+}
+
+void ChatPaneWidget::showSmileyPopup() {
+	if (!_btnSmiley || !_inputEdit || !_inputEdit->isVisible()) return;
+	if (_smileyPopup) {
+		_smileyPopup->deleteLater();
+		_smileyPopup = nullptr;
+	}
+	auto *popup = new SmileyPickerPopup(_smilies, this);
+	popup->setAttribute(Qt::WA_DeleteOnClose, true);
+	connect(popup, &SmileyPickerPopup::smileySelected, this, [this](const QString &code, bool keepOpen) {
+		QTextCursor cur = _inputEdit->textCursor();
+		const int pos = cur.position();
+		const QString existing = _inputEdit->toPlainText();
+		const bool needLeadingSpace = (pos > 0 && !existing[pos - 1].isSpace());
+		const QString insertStr = (needLeadingSpace ? QStringLiteral(" ") : QString()) + code + QLatin1Char(' ');
+		_inputEdit->insertPlainText(insertStr);
+		if (!keepOpen) {
+			_inputEdit->setFocus();
+		}
+	});
+	connect(popup, &SmileyPickerPopup::setupPackRequested, this, &ChatPaneWidget::setupPackRequested);
+	_smileyPopup = popup;
+	const QPoint topLeft = _btnSmiley->mapToGlobal(QPoint(0, -popup->height() - 2));
+	popup->move(topLeft);
+	popup->show();
+}
+
+void ChatPaneWidget::showEvent(QShowEvent *event) {
+	QWidget::showEvent(event);
+	updateAnimatorAttachment(!_activeSmileyIds.isEmpty());
+}
+
+void ChatPaneWidget::hideEvent(QHideEvent *event) {
+	QWidget::hideEvent(event);
+	updateAnimatorAttachment(false);
+}
+
+bool ChatPaneWidget::eventFilter(QObject *watched, QEvent *event) {
+	if (_historyView && watched == _historyView->viewport() && event->type() == QEvent::Resize) {
+		repositionScrollDownButton();
+	}
+	if (watched == _avatarLabel && event->type() == QEvent::MouseButtonRelease) {
+		Q_EMIT userDetailsRequested(_chat.peerId);
+		return true;
+	}
+	if (watched == _inputEdit && event->type() == QEvent::KeyPress) {
+		auto *ke = static_cast<QKeyEvent*>(event);
+		if (ke->key() == Qt::Key_Escape && _pendingReply.isValid()) {
+			clearPendingReply();
+			return true;
+		}
+		const bool isEnter = (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter);
+		if (isEnter) {
+			const auto mods = ke->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+			if (_sendOnEnter) {
+				if (mods == Qt::NoModifier) {
+					sendCurrentInput();
+					return true;
+				}
+				if (mods == Qt::ControlModifier) {
+					_inputEdit->insertPlainText(QStringLiteral("\n"));
+					return true;
+				}
+			} else if (mods & Qt::ControlModifier) {
+				sendCurrentInput();
+				return true;
+			}
+		}
+	}
+	return QWidget::eventFilter(watched, event);
+}
+
+// --- ChatWindow ---
+
+ChatWindow::ChatWindow(IShellBackend *backend, ChatWindowMode mode, QWidget *parent)
+: QWidget(parent, Qt::Window)
+, _backend(backend)
+, _mode(mode) {
+	setObjectName(QStringLiteral("NostalgyChatWindow"));
+	setWindowIcon(Theme::icon(Theme::IconId::StatusOnline));
+	resize(560, 440);
+	setMinimumSize(360, 260);
+	setStyleSheet(QStringLiteral("QWidget#NostalgyChatWindow { background: #F0F0F0; color: #000000; }"));
+	Theme::forceLightTitleBar(this);
+
+	auto *root = new QVBoxLayout(this);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
+
+	_tabBar = new QipChatTabBar(this);
+	_tabBar->setVisible(_mode == ChatWindowMode::Tabbed);
+	connect(_tabBar, &QipChatTabBar::tabSelected, this, &ChatWindow::addOrSelectChat);
+	connect(_tabBar, &QipChatTabBar::tabCloseRequested, this, &ChatWindow::removeChat);
+	root->addWidget(_tabBar);
+
+	_stack = new QStackedWidget(this);
+	root->addWidget(_stack, 1);
+
+	if (_backend) {
+		connect(_backend, &IShellBackend::contactUpdated, this, [this](PeerKey) {
+			rebuildTabBar();
+			updateWindowTitle();
+		});
+		connect(_backend, &IShellBackend::topicsChanged, this, [this](PeerKey) {
+			rebuildTabBar();
+			updateWindowTitle();
+		});
+	}
+}
+
+void ChatWindow::setMode(ChatWindowMode mode) {
+	_mode = mode;
+	_tabBar->setVisible(_mode == ChatWindowMode::Tabbed);
+	for (auto *pane : _panes) {
+		pane->setWindowModeIcon(_mode);
+	}
+	rebuildTabBar();
+	updateWindowTitle();
+}
+
+void ChatWindow::setCompactMode(bool compact) {
+	if (_compact == compact) return;
+	_compact = compact;
+	for (auto *pane : _panes) {
+		pane->setCompactMode(_compact);
+	}
+	Q_EMIT compactModeChanged(_compact);
+}
+
+void ChatWindow::setSendOnEnter(bool sendOnEnter) {
+	_sendOnEnter = sendOnEnter;
+	for (auto *pane : _panes) {
+		pane->setSendOnEnter(_sendOnEnter);
+	}
+}
+
+void ChatWindow::setSmileyManager(SmileyManager *smilies) {
+	_smilies = smilies;
+	for (auto *pane : _panes) {
+		pane->setSmileyManager(_smilies);
+	}
+}
+
+void ChatWindow::setSmileyOptions(bool convertOnSend, bool renderUnicodeAsKolobok) {
+	_convertSmiliesToEmojiOnSend = convertOnSend;
+	_renderEmojiAsKolobok = renderUnicodeAsKolobok;
+	for (auto *pane : _panes) {
+		pane->setSmileyOptions(_convertSmiliesToEmojiOnSend, _renderEmojiAsKolobok);
+	}
+}
+
+void ChatWindow::resizeEvent(QResizeEvent *event) {
+	QWidget::resizeEvent(event);
+	if (isVisible() && !isMinimized() && !isMaximized()) {
+		Q_EMIT windowResized(size());
+	}
+}
+
+void ChatWindow::addOrSelectChat(const ChatKey &chat) {
+	auto *pane = _panes.value(chat, nullptr);
+	if (!pane) {
+		pane = new ChatPaneWidget(chat, _backend, _stack);
+		pane->setCompactMode(_compact);
+		pane->setSendOnEnter(_sendOnEnter);
+		pane->setSmileyOptions(_convertSmiliesToEmojiOnSend, _renderEmojiAsKolobok);
+		pane->setSmileyManager(_smilies);
+		pane->setWindowModeIcon(_mode);
+		connect(pane, &ChatPaneWidget::closeRequested, this, &ChatWindow::removeChat);
+		connect(pane, &ChatPaneWidget::userDetailsRequested, this, &ChatWindow::userDetailsRequested);
+		connect(pane, &ChatPaneWidget::historyRequested, this, &ChatWindow::historyRequested);
+		connect(pane, &ChatPaneWidget::preferencesRequested, this, &ChatWindow::preferencesRequested);
+		connect(pane, &ChatPaneWidget::setupPackRequested, this, &ChatWindow::setupPackRequested);
+		connect(pane, &ChatPaneWidget::switchTopicRequested, this, [this](const ChatKey &next) {
+			if (_mode == ChatWindowMode::Tabbed) {
+				addOrSelectChat(next);
+			} else {
+				Q_EMIT openChatRequested(next);
+			}
+		});
+		connect(pane, &ChatPaneWidget::toggleWindowModeRequested, this, &ChatWindow::toggleWindowModeRequested);
+		connect(pane, &ChatPaneWidget::toggleCompactModeRequested, this, [this] {
+			setCompactMode(!_compact);
+		});
+		_panes.insert(chat, pane);
+		_chatOrder.append(chat);
+		_stack->addWidget(pane);
+	}
+
+	_activeChat = chat;
+	_stack->setCurrentWidget(pane);
+	if (_backend) {
+		_backend->markChatRead(chat);
+	}
+	rebuildTabBar();
+	updateWindowTitle();
+	pane->focusInput();
+}
+
+void ChatWindow::jumpToMessage(const ChatKey &chat, MessageKey msgId) {
+	addOrSelectChat(chat);
+	if (auto *pane = _panes.value(chat, nullptr)) {
+		pane->jumpToMessage(msgId);
+	}
+}
+
+ChatPaneWidget *ChatWindow::activePane() const {
+	return _panes.value(_activeChat, nullptr);
+}
+
+void ChatWindow::removeChat(const ChatKey &chat) {
+	auto *pane = _panes.take(chat);
+	if (!pane) return;
+	_chatOrder.removeAll(chat);
+	_stack->removeWidget(pane);
+	pane->deleteLater();
+	Q_EMIT chatClosed(chat);
+
+	if (_chatOrder.isEmpty()) {
+		close();
+		return;
+	}
+	if (_activeChat == chat) {
+		addOrSelectChat(_chatOrder.last());
+	} else {
+		rebuildTabBar();
+		updateWindowTitle();
+	}
+}
+
+void ChatWindow::rebuildTabBar() {
+	if (_mode != ChatWindowMode::Tabbed || !_backend) {
+		return;
+	}
+	QVector<QipChatTabBar::TabEntry> entries;
+	for (const ChatKey &key : _chatOrder) {
+		const auto c = _backend->contact(key.peerId);
+		const QString title = _backend->chatTitle(key);
+		bool unread = c.unreadCount > 0;
+		if (key.isTopic()) {
+			unread = false;
+			for (const auto &t : _backend->topics(key.peerId)) {
+				if (t.topicRootId == key.topicRootId) {
+					unread = (t.unreadCount > 0);
+					break;
+				}
+			}
+		}
+		entries.append({ key, title, c.status, unread });
+	}
+	_tabBar->setTabs(entries, _activeChat);
+}
+
+void ChatWindow::updateWindowTitle() {
+	if (!_backend) return;
+	const QString selfId = _backend->selfUinOrHandle();
+	if (_mode == ChatWindowMode::Tabbed) {
+		setWindowTitle(QStringLiteral("[%1] - Окно сообщений | User ID %1").arg(selfId));
+		setWindowIcon(Theme::icon(Theme::IconId::SendBtn));
+	} else if (_activeChat.isValid()) {
+		const auto c = _backend->contact(_activeChat.peerId);
+		const QString title = _backend->chatTitle(_activeChat);
+		const QString handle = c.username.isEmpty() ? QString::number(_activeChat.peerId) : c.username;
+		setWindowTitle(QStringLiteral("%1 [%2] | %3").arg(title, handle, selfId));
+		setWindowIcon(Theme::icon(Theme::statusIconId(c.status)));
+	}
+}
+
+} // namespace Nostalgy

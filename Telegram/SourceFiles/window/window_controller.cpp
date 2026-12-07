@@ -42,6 +42,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_state.h"
 #include "data/data_story.h"
 
+// NostalgyGram begin
+#include "nostalgy/bridge/host_controller.h"
+// NostalgyGram end
+
 
 namespace Window {
 namespace {
@@ -181,6 +185,14 @@ void Controller::showAccount(
 			? std::make_unique<SessionController>(session, this)
 			: nullptr;
 		_sessionControllerValue = _sessionController.get();
+
+		// NostalgyGram begin
+		if (isPrimary()) {
+			if (const auto ng = Core::App().nostalgy()) {
+				ng->setSession(session);
+			}
+		}
+		// NostalgyGram end
 
 		auto oldContentCache = _widget.grabForSlideAnimation();
 		_widget.updateWindowIcon();

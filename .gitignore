@@ -77,3 +77,7 @@ settings.local.json
 
 # Project specific
 Telegram/SourceFiles/_other/packer_private.h
+
+# NostalgyGramDesktop local dev tools, docs & test artifacts
+/nostalgy/
+test_tdata*/

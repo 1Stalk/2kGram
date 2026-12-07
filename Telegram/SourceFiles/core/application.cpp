@@ -113,6 +113,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
+// NostalgyGram begin
+#include "nostalgy/bridge/host_controller.h"
+// NostalgyGram end
+
 
 namespace Core {
 namespace {
@@ -273,6 +277,9 @@ Application::~Application() {
 	setLastActiveWindow(nullptr);
 	_windowInSettings = _lastActivePrimaryWindow = nullptr;
 	_closingAsyncWindows.clear();
+	// NostalgyGram begin
+	_nostalgy = nullptr;
+	// NostalgyGram end
 	_windows.clear();
 	_mediaView = nullptr;
 	_notifications->clearAllFast();
@@ -483,6 +490,11 @@ void Application::run() {
 
 	_savedWindows->startRestore();
 
+	// NostalgyGram begin
+	_nostalgy = std::make_unique<Nostalgy::HostController>();
+	_nostalgy->start();
+	// NostalgyGram end
+
 	Test::Fire(u"launch_finished"_q);
 	Test::Start();
 }
@@ -662,6 +674,12 @@ void Application::createTray() {
 
 	_tray->hideToTrayRequests(
 	) | rpl::on_next([=] {
+		// NostalgyGram begin
+		if (_nostalgy && _nostalgy->shouldHideMainWindow()) {
+			_nostalgy->hideToTray();
+			return;
+		}
+		// NostalgyGram end
 		enumerateWindows([&](WindowRaw w) {
 			w->widget()->minimizeToTray();
 		});
@@ -669,6 +687,12 @@ void Application::createTray() {
 }
 
 void Application::activate() {
+	// NostalgyGram begin
+	if (_nostalgy && _nostalgy->shouldHideMainWindow()) {
+		_nostalgy->activate();
+		return;
+	}
+	// NostalgyGram end
 	for (const auto &window : _windowStack) {
 		if (window == _lastActiveWindow) {
 			break;
@@ -711,6 +735,11 @@ void Application::clearEmojiSourceImages() {
 }
 
 bool Application::isActiveForTrayMenu() const {
+	// NostalgyGram begin
+	if (_nostalgy && _nostalgy->shouldHideMainWindow()) {
+		return _nostalgy->isActiveForTrayMenu();
+	}
+	// NostalgyGram end
 	return ranges::any_of(ranges::views::values(_windows), [=](
 			const std::unique_ptr<Window::Controller> &controller) {
 		return controller->widget()->isActiveForTrayMenu();
@@ -1458,6 +1487,10 @@ bool Application::savingPositionFor(
 bool Application::hasActiveWindow(not_null<Main::Session*> session) const {
 	if (Quitting() || !_lastActiveWindow) {
 		return false;
+	// NostalgyGram begin
+	} else if (_nostalgy && _nostalgy->hasActiveWindow()) {
+		return true;
+	// NostalgyGram end
 	} else if (_calls->hasActivePanel(session)) {
 		return true;
 	} else if (_iv->hasActiveWindow(session)) {
