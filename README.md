@@ -22,6 +22,9 @@
 
 Скачайте готовый архив со вкладки [Releases](https://github.com/NostalgyGram/NostalgyGramDesktop/releases), распакуйте в любую папку и запустите `NostalgyGram.exe`.
 
+> [!TIP]
+> Если возникают проблемы с подключением, рекомендуем использовать [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) от Flowseal.
+
 ## Сборка
 
 Предварительную подготовку зависимостей (`ThirdParty` и `Libraries`) выполните по [руководству AyuGramDesktop](https://github.com/AyuGram/AyuGramDesktop/blob/dev/docs/building-win-x64.md). Затем из `x64 Native Tools Command Prompt`:
