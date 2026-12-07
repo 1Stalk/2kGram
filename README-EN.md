@@ -39,12 +39,13 @@ Output binary: `out\Release\NostalgyGram.exe`.
 
 - [AyuGramDesktop](https://github.com/AyuGram/AyuGramDesktop) — client base & core features
 - [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) — upstream client
-- **QIP 2010** — UI and nostalgic UX inspired by **QIP** (created by **Ilkham Zyulkorneev (`INF`)**, with contributions from **Sergey Galezdinov (`Sega-Zero`)**)
+- **QIP 2010** — UI and nostalgic UX inspired by **QIP** (created by **Ilkham Zyulkorneev (`INF`)**, QIP 2010 lead developer **Sergey Galezdinov (`Sega-Zero`)**)
 - [Kotatogram](https://github.com/kotatogram/kotatogram-desktop), [64Gram](https://github.com/TDesktop-x64/tdesktop), [Forkgram](https://github.com/forkgram/tdesktop)
 - Libraries: [SQLite](https://github.com/sqlite/sqlite), [sqlite_orm](https://github.com/fnc12/sqlite_orm), [nlohmann/json](https://github.com/nlohmann/json)
 
----
+<details>
+<summary><sub>Disclaimer</sub></summary>
 
-<sub>
-<b>Disclaimer:</b> NostalgyGramDesktop is an independent, non-commercial open-source project. It is in no way affiliated with, endorsed by, or connected to ICQ, QIP (RBC / Russian Internet Solutions LLC), Telegram, or any other trademark holders. Copyrighted smiley and sound packs are not bundled in the repository or binary releases.
-</sub>
+<sub>NostalgyGramDesktop is an independent, non-commercial open-source project. It is in no way affiliated with, endorsed by, or connected to ICQ, QIP (RBC / Russian Internet Solutions LLC), Telegram, or any other trademark holders. Copyrighted smiley and sound packs are not bundled in the repository or binary releases.</sub>
+
+</details>

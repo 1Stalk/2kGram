@@ -39,12 +39,13 @@ cmake --build ..\out --config Release --target Telegram -- /m
 
 - [AyuGramDesktop](https://github.com/AyuGram/AyuGramDesktop) — основа и ядро клиента
 - [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) — оригинальный клиент
-- **QIP 2010** — визуальная концепция и ностальгический UX вдохновлены мессенджером **QIP** (автор **Ильхам Зюлькорнеев (`INF`)**, разработчик **Сергей Галездинов (`Sega-Zero`)**)
+- **QIP 2010** — визуальная концепция и ностальгический UX вдохновлены мессенджером **QIP** (создатель **Ильхам Зюлькорнеев (`INF`)**, ведущий разработчик QIP 2010 **Сергей Галездинов (`Sega-Zero`)**)
 - [Kotatogram](https://github.com/kotatogram/kotatogram-desktop), [64Gram](https://github.com/TDesktop-x64/tdesktop), [Forkgram](https://github.com/forkgram/tdesktop)
 - Библиотеки: [SQLite](https://github.com/sqlite/sqlite), [sqlite_orm](https://github.com/fnc12/sqlite_orm), [nlohmann/json](https://github.com/nlohmann/json)
 
----
+<details>
+<summary><sub>Отказ от ответственности</sub></summary>
 
-<sub>
-<b>Отказ от ответственности:</b> NostalgyGramDesktop — независимый некоммерческий open-source проект. Проект никак не связан с ICQ, QIP (РБК / ООО «Русские Интернет Решения»), Telegram и другими правообладателями; все упомянутые товарные знаки и названия принадлежат их законным владельцам. Защищённые авторским правом смайлы и звуки не включены в репозиторий и релизы проекта.
-</sub>
+<sub>NostalgyGramDesktop — независимый некоммерческий open-source проект. Проект никак не связан с ICQ, QIP (РБК / ООО «Русские Интернет Решения»), Telegram и другими правообладателями; все упомянутые товарные знаки и названия принадлежат их законным владельцам. Защищённые авторским правом смайлы и звуки не включены в репозиторий и релизы проекта.</sub>
+
+</details>
