@@ -44,6 +44,7 @@ set(nostalgy_files
     nostalgy/shell/shell.cpp
     nostalgy/bridge/ayugram_backend.h
     nostalgy/bridge/ayugram_backend.cpp
+    nostalgy/bridge/ayugram_backend_settings.cpp
     nostalgy/bridge/host_controller.h
     nostalgy/bridge/host_controller.cpp
     nostalgy/bridge/login_bridge.h

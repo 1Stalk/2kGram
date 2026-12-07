@@ -41,6 +41,7 @@ public:
 	[[nodiscard]] Main::Session *session() const { return _session; }
 
 	void setNativeSettingsHandler(std::function<void()> handler);
+	void setNativeSettingsSectionHandler(std::function<void(const QString &)> handler);
 	void playLocalSoundFile(const QString &filePath);
 
 	bool isLiveTelegram() const override { return true; }
@@ -60,6 +61,16 @@ public:
 	QString mediaLocalFilePath(const ChatKey &chat, MessageKey msgId) const override;
 	QString suggestedMediaFileName(const ChatKey &chat, MessageKey msgId) const override;
 
+	void populateCoreSettings(SettingsSnapshot &out) const override;
+	void applyCoreSettings(const SettingsSnapshot &s) override;
+
+	SelfProfileInfo selfProfile() const override;
+	QVector<ChatFolderItem> chatFolders() const override;
+	QVector<MediaDeviceItem> mediaDevices(int kind) const override;
+	QVector<ProxyServerItem> proxyServers() const override;
+	QVector<RegexFilterItem> ayuRegexFilters() const override;
+	QString localCacheSizeText() const override;
+
 public Q_SLOTS:
 	void setSelfStatus(OnlineStatus status) override;
 	void setSoundNotificationsEnabled(bool enabled) override;
@@ -69,6 +80,40 @@ public Q_SLOTS:
 	void sendAttachment(const ChatKey &chat, const QStringList &filePaths, bool asPhoto) override;
 	void markChatRead(const ChatKey &chat) override;
 	void openNativeSettings() override;
+	void openNativeSettingsSection(const QString &sectionKey) override;
+	void updateSelfProfile(
+		const QString &firstName,
+		const QString &lastName,
+		const QString &bio,
+		const QString &username) override;
+	void updateSelfAvatar(const QString &filePath) override;
+	void logOutAccount() override;
+
+	void requestPrivacyAndSecurity() override;
+	void savePrivacyRules(const PrivacyRulesSnapshot &rules) override;
+	void unblockPeer(PeerKey peerId) override;
+
+	void requestActiveSessions() override;
+	void terminateSession(quint64 hash) override;
+	void terminateAllOtherSessions() override;
+	void setSessionsTtlDays(int days) override;
+
+	void saveChatFolder(const ChatFolderItem &folder) override;
+	void deleteChatFolder(int folderId) override;
+
+	void addOrSelectProxy(const ProxyServerItem &item) override;
+	void removeProxy(int index) override;
+	void selectProxy(int index) override;
+	void applyProxyMode(int mode, bool tryIPv6, bool useForCalls) override;
+
+	void addAyuRegexFilter(const QString &pattern, bool caseInsensitive, bool reversed) override;
+	void toggleAyuRegexFilter(const QString &idHex, bool enabled) override;
+	void deleteAyuRegexFilter(const QString &idHex) override;
+	void clearAyuRegexFilters() override;
+
+	void clearLocalCache() override;
+	void registerUrlScheme() override;
+	void resetAyuSettings() override;
 	void openMedia(const ChatKey &chat, MessageKey msgId) override;
 	void toggleVoicePlayback(const ChatKey &chat, MessageKey msgId) override;
 	void saveMediaToFile(const ChatKey &chat, MessageKey msgId, const QString &destPath) override;
@@ -101,6 +146,9 @@ private:
 	OnlineStatus _localStatus = OnlineStatus::Online;
 	bool _soundEnabled = true;
 	std::function<void()> _nativeSettingsHandler;
+	std::function<void(const QString &)> _nativeSettingsSectionHandler;
+	mutable QString _cachedStorageSizeText = QStringLiteral("Подсчёт...");
+	rpl::lifetime _settingsLifetime;
 	std::unique_ptr<Media::Audio::Track> _sfxTrack;
 	mutable QHash<PeerKey, bool> _peerOnlineCache;
 

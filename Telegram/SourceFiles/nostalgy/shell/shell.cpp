@@ -99,7 +99,7 @@ Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *paren
 	connect(_contactList.get(), &ContactListWindow::userDetailsRequested, this, &Shell::showPeerInfo);
 	connect(_contactList.get(), &ContactListWindow::historyRequested, this, &Shell::showHistory);
 	connect(_contactList.get(), &ContactListWindow::globalSearchRequested, this, &Shell::showGlobalSearch);
-	connect(_contactList.get(), &ContactListWindow::preferencesRequested, this, [this] { showPreferences(0); });
+	connect(_contactList.get(), &ContactListWindow::preferencesRequested, this, [this] { showPreferences(); });
 	connect(_contactList.get(), &ContactListWindow::packSetupRequested, this, &Shell::showPackSetup);
 	connect(_contactList.get(), &ContactListWindow::checkUpdatesRequested, this, [this] { showUpdates(true); });
 	connect(_contactList.get(), &ContactListWindow::loginPreviewRequested, this, &Shell::showLoginWindow);
@@ -532,29 +532,31 @@ void Shell::showGlobalSearch() {
 	dlg->activateWindow();
 }
 
-void Shell::showPreferences(int sectionIndex) {
+void Shell::showPreferences(int sectionIndex, int subTabIndex) {
 	_settings.defaultChatMode = _chatMode;
 	_settings.compactMode = _compactMode;
 	if (_backend) {
+		_backend->populateCoreSettings(_settings);
 		_settings.ghostModeActive = _backend->ghostModeActive();
 	}
-	auto *dlg = new PreferencesDialog(_settings, _contactList.get());
+	auto *dlg = new PreferencesDialog(_settings, _backend, _contactList.get());
 	dlg->setAttribute(Qt::WA_DeleteOnClose, true);
-	dlg->selectSection(sectionIndex);
+	dlg->selectSection(sectionIndex >= 0 ? sectionIndex : PreferencesDialog::SecNostalgyGram, subTabIndex);
 	connect(dlg, &PreferencesDialog::settingsApplied, this, [this](const SettingsSnapshot &next) {
 		const QSize savedClSize = _settings.contactListSize;
 		const QSize savedChatSize = _settings.chatWindowSize;
 		const bool savedPrompted = _settings.packSetupPrompted;
 		const qint64 savedLastCheck = _settings.lastUpdateCheckEpoch;
 		const QString savedSkipped = _settings.skippedUpdateVersion;
-		const QString savedFeed = _settings.updateFeedUrl;
 		_settings = next;
 		_settings.contactListSize = savedClSize;
 		_settings.chatWindowSize = savedChatSize;
 		_settings.packSetupPrompted = savedPrompted;
 		_settings.lastUpdateCheckEpoch = savedLastCheck;
 		_settings.skippedUpdateVersion = savedSkipped;
-		_settings.updateFeedUrl = savedFeed;
+		if (_updateManager) {
+			_updateManager->setFeedUrl(_settings.updateFeedUrl);
+		}
 		setChatMode(next.defaultChatMode);
 		setCompactMode(next.compactMode);
 		setSendOnEnter(next.sendOnEnter);
@@ -563,8 +565,11 @@ void Shell::showPreferences(int sectionIndex) {
 		if (_contactList) {
 			_contactList->setShowOffline(next.showOfflineContacts);
 		}
-		if (_backend && _backend->ghostModeActive() != next.ghostModeActive) {
-			_backend->setSelfStatus(next.ghostModeActive ? OnlineStatus::Invisible : OnlineStatus::Online);
+		if (_backend) {
+			_backend->applyCoreSettings(_settings);
+			if (_backend->ghostModeActive() != next.ghostModeActive) {
+				_backend->setSelfStatus(next.ghostModeActive ? OnlineStatus::Invisible : OnlineStatus::Online);
+			}
 		}
 		saveSettings();
 	});
@@ -582,6 +587,9 @@ void Shell::showPreferences(int sectionIndex) {
 	});
 	connect(dlg, &PreferencesDialog::openNativeTelegramSettingsRequested, this, [this] {
 		if (_backend) _backend->openNativeSettings();
+	});
+	connect(dlg, &PreferencesDialog::openNativeSectionRequested, this, [this](const QString &sec) {
+		if (_backend) _backend->openNativeSettingsSection(sec);
 	});
 	dlg->show();
 	dlg->raise();

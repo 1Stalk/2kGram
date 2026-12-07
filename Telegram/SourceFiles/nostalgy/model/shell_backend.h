@@ -61,6 +61,20 @@ public:
 		return {};
 	}
 
+	// ===== Unified Telegram + AyuGram Settings Access =====
+	virtual void populateCoreSettings(SettingsSnapshot &out) const { Q_UNUSED(out); }
+	virtual void applyCoreSettings(const SettingsSnapshot &s) { Q_UNUSED(s); }
+
+	[[nodiscard]] virtual SelfProfileInfo selfProfile() const { return {}; }
+	[[nodiscard]] virtual QVector<ChatFolderItem> chatFolders() const { return {}; }
+	[[nodiscard]] virtual QVector<MediaDeviceItem> mediaDevices(int kind) const {
+		Q_UNUSED(kind);
+		return {};
+	}
+	[[nodiscard]] virtual QVector<ProxyServerItem> proxyServers() const { return {}; }
+	[[nodiscard]] virtual QVector<RegexFilterItem> ayuRegexFilters() const { return {}; }
+	[[nodiscard]] virtual QString localCacheSizeText() const { return QStringLiteral("0 МБ"); }
+
 public Q_SLOTS:
 	virtual void setSelfStatus(OnlineStatus status) = 0;
 	virtual void setSoundNotificationsEnabled(bool enabled) { Q_UNUSED(enabled); }
@@ -81,6 +95,59 @@ public Q_SLOTS:
 	}
 	virtual void markChatRead(const ChatKey &chat) = 0;
 	virtual void openNativeSettings() = 0;
+	virtual void openNativeSettingsSection(const QString &sectionKey) {
+		Q_UNUSED(sectionKey);
+		openNativeSettings();
+	}
+	virtual void updateSelfProfile(
+		const QString &firstName,
+		const QString &lastName,
+		const QString &bio,
+		const QString &username) {
+		Q_UNUSED(firstName);
+		Q_UNUSED(lastName);
+		Q_UNUSED(bio);
+		Q_UNUSED(username);
+	}
+	virtual void updateSelfAvatar(const QString &filePath) { Q_UNUSED(filePath); }
+	virtual void logOutAccount() {}
+
+	virtual void requestPrivacyAndSecurity() {}
+	virtual void savePrivacyRules(const PrivacyRulesSnapshot &rules) { Q_UNUSED(rules); }
+	virtual void unblockPeer(PeerKey peerId) { Q_UNUSED(peerId); }
+
+	virtual void requestActiveSessions() {}
+	virtual void terminateSession(quint64 hash) { Q_UNUSED(hash); }
+	virtual void terminateAllOtherSessions() {}
+	virtual void setSessionsTtlDays(int days) { Q_UNUSED(days); }
+
+	virtual void saveChatFolder(const ChatFolderItem &folder) { Q_UNUSED(folder); }
+	virtual void deleteChatFolder(int folderId) { Q_UNUSED(folderId); }
+
+	virtual void addOrSelectProxy(const ProxyServerItem &item) { Q_UNUSED(item); }
+	virtual void removeProxy(int index) { Q_UNUSED(index); }
+	virtual void selectProxy(int index) { Q_UNUSED(index); }
+	virtual void applyProxyMode(int mode, bool tryIPv6, bool useForCalls) {
+		Q_UNUSED(mode);
+		Q_UNUSED(tryIPv6);
+		Q_UNUSED(useForCalls);
+	}
+
+	virtual void addAyuRegexFilter(const QString &pattern, bool caseInsensitive, bool reversed) {
+		Q_UNUSED(pattern);
+		Q_UNUSED(caseInsensitive);
+		Q_UNUSED(reversed);
+	}
+	virtual void toggleAyuRegexFilter(const QString &idHex, bool enabled) {
+		Q_UNUSED(idHex);
+		Q_UNUSED(enabled);
+	}
+	virtual void deleteAyuRegexFilter(const QString &idHex) { Q_UNUSED(idHex); }
+	virtual void clearAyuRegexFilters() {}
+
+	virtual void clearLocalCache() {}
+	virtual void registerUrlScheme() {}
+	virtual void resetAyuSettings() {}
 	virtual void openMedia(const ChatKey &chat, MessageKey msgId) {
 		Q_UNUSED(chat);
 		Q_UNUSED(msgId);
@@ -131,6 +198,14 @@ Q_SIGNALS:
 	void groupMembersLoaded(PeerKey peerId, const QVector<PeerMemberItem> &members);
 	void peerGiftsLoaded(PeerKey peerId, const QVector<GiftItem> &gifts);
 	void globalSearchResults(const QString &query, const QVector<ContactItem> &results);
+	void settingsFeedback(bool ok, const QString &message);
+	void privacyAndSecurityLoaded(const PrivacyRulesSnapshot &rules);
+	void blockedPeersLoaded(const QVector<BlockedUserItem> &peers);
+	void activeSessionsLoaded(const QVector<ActiveSessionItem> &sessions, int ttlDays);
+	void chatFoldersChanged();
+	void proxyServersChanged();
+	void ayuRegexFiltersChanged();
+	void localCacheSizeChanged(const QString &sizeText);
 };
 
 } // namespace Nostalgy

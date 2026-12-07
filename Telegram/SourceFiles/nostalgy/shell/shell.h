@@ -56,7 +56,7 @@ public:
 	ChatWindow *openChatAtMessage(const ChatKey &chat, MessageKey msgId);
 	void showPeerInfo(PeerKey peerId);
 	void showGlobalSearch();
-	void showPreferences(int sectionIndex = 0);
+	void showPreferences(int sectionIndex = -1, int subTabIndex = -1);
 	void showHistory(PeerKey peerId = 0);
 	void showPackSetup();
 	void maybePromptFirstRunPackSetup();

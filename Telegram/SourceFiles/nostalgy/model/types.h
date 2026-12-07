@@ -171,54 +171,192 @@ struct MessageItem {
 	QVector<ReactionBadge> reactions;
 };
 
-struct SettingsSnapshot {
-	// General
-	bool autostart = false;
-	bool showTrayIcon = true;
-	bool hideNativeHost = true;
-	bool disableAds = true;
-	bool disableStories = false;
-	bool disableOpenLinkWarning = false;
+enum class PrivacyLevel {
+	Everyone = 0,
+	Contacts = 1,
+	Nobody = 2,
+};
 
-	// Contact List
+struct SelfProfileInfo {
+	QString firstName;
+	QString lastName;
+	QString username;
+	QString bio;
+	QString phone;
+};
+
+struct PrivacyRulesSnapshot {
+	PrivacyLevel phoneNumber = PrivacyLevel::Contacts;
+	PrivacyLevel lastSeen = PrivacyLevel::Everyone;
+	PrivacyLevel profilePhoto = PrivacyLevel::Everyone;
+	PrivacyLevel forwards = PrivacyLevel::Everyone;
+	PrivacyLevel calls = PrivacyLevel::Everyone;
+	PrivacyLevel callsP2P = PrivacyLevel::Contacts;
+	PrivacyLevel invites = PrivacyLevel::Everyone;
+	PrivacyLevel voices = PrivacyLevel::Everyone;
+	PrivacyLevel about = PrivacyLevel::Everyone;
+	PrivacyLevel birthday = PrivacyLevel::Contacts;
+
+	bool archiveAndMuteNew = false;
+	bool hideReadTime = false;
+	bool disableSensitiveContent = false;
+	int defaultHistoryTtlSec = 0; // 0, 86400, 604800, 2592000
+	int accountTtlDays = 180;     // 30, 90, 180, 365
+	bool hasLocalPasscode = false;
+	bool hasCloudPassword = false;
+};
+
+struct BlockedUserItem {
+	PeerKey peerId = 0;
+	QString displayName;
+	QString username;
+};
+
+struct ActiveSessionItem {
+	quint64 hash = 0;
+	QString deviceModel;
+	QString appName;
+	QString platform;
+	QString ip;
+	QString location;
+	QString activeTime;
+	bool isCurrent = false;
+};
+
+struct ChatFolderItem {
+	int id = 0;
+	QString title;
+	bool includeContacts = true;
+	bool includeNonContacts = false;
+	bool includeGroups = false;
+	bool includeChannels = false;
+	bool includeBots = false;
+	bool excludeMuted = false;
+	bool excludeRead = false;
+	bool excludeArchived = true;
+};
+
+struct MediaDeviceItem {
+	QString id;
+	QString name;
+};
+
+struct ProxyServerItem {
+	int type = 0; // 0=SOCKS5, 1=HTTP, 2=MTProto
+	QString host;
+	int port = 1080;
+	QString user;
+	QString passwordOrSecret;
+	bool selected = false;
+};
+
+struct RegexFilterItem {
+	QString idHex;
+	QString pattern;
+	bool enabled = true;
+	bool reversed = false;
+	bool caseInsensitive = true;
+	qint64 dialogId = 0;
+};
+
+struct SettingsSnapshot {
+	// ===== NostalgyGram Preferences (saved in nostalgy.ini) =====
+	// Window & QIP Interface
+	ChatWindowMode defaultChatMode = ChatWindowMode::Tabbed;
+	bool compactMode = false;
+	bool sendOnEnter = true;
+	bool hideNativeHost = true;
 	bool showOfflineContacts = true;
 	bool showGroups = true;
 	bool showOnlineCounters = true;
 	bool sortByRecent = false;
-
-	// Messaging
-	ChatWindowMode defaultChatMode = ChatWindowMode::Tabbed;
-	bool compactMode = false;
-	bool sendOnEnter = true;
-	bool showSeconds = true;
-	bool simpleQuotes = true;
-	bool convertSmiliesToEmojiOnSend = true;
-	bool renderEmojiAsKoloboks = true;
-
-	// Saved global window sizes
+	bool showPopups = true;
+	int popupDurationSec = 5;
+	bool flashUnread = true;
+	QString skinPath;
+	int contactFontSize = 8;
+	bool forceLightTitleBar = true;
+	bool showReactions = true;
 	QSize contactListSize = QSize(274, 560);
 	QSize chatWindowSize = QSize(560, 440);
 
-	// Events & Sounds
-	bool showPopups = true;
-	int popupDurationSec = 5;
+	// Kolobok Smilies & QIP 2010 Sounds
+	bool packSetupPrompted = false;
+	bool convertSmiliesToEmojiOnSend = true;
+	bool renderEmojiAsKoloboks = true;
 	bool playSounds = true;
 	bool soundIncoming = true;
-	bool soundUseUhOh = true; // true = ICQ sndUhOh.wav (по умолчанию), false = QIP 2010 sndIncMsg.wav
+	bool soundUseUhOh = true; // true = ICQ sndUhOh.wav, false = QIP 2010 sndIncMsg.wav
 	bool soundOutgoing = true;
-	bool soundOnline = false; // Выключен по умолчанию (контакт в сети)
+	bool soundOnline = false;
 	bool soundStartup = true;
-	bool disableNotificationsDelay = true;
-	bool flashUnread = true;
 
-	// Packs & Updates
-	bool packSetupPrompted = false;
+	// NostalgyGram Updates
 	bool autoCheckUpdates = true;
 	qint64 lastUpdateCheckEpoch = 0;
 	QString skippedUpdateVersion;
 	QString updateFeedUrl;
 
-	// AyuGram Ghost Mode (mirrors GhostModeAccountSettings)
+	// ===== Telegram Core Settings =====
+	// System & Startup
+	bool autostart = false;
+	bool showTrayIcon = true;
+	int tgWorkMode = 0; // 0=WindowAndTray, 1=TrayOnly, 2=WindowOnly
+	bool tgHardwareAcceleratedVideo = true;
+	bool tgPowerSavingEnabled = false;
+	QString tgLanguageName = QStringLiteral("Русский");
+
+	// Telegram Notifications
+	bool tgDesktopNotify = false;
+	bool tgSoundNotify = false;
+	bool tgFlashBounceNotify = true;
+	int tgNotifyView = 0; // 0=ShowPreview, 1=ShowName, 2=ShowNothing
+	bool tgIncludeMutedCounter = false;
+	bool tgIncludeMutedCounterFolders = true;
+	bool tgCountUnreadMessages = true;
+	bool tgNotifyAboutPinned = true;
+	bool tgNotifyPrivate = true;
+	bool tgNotifyGroups = true;
+	bool tgNotifyChannels = false;
+
+	// Telegram Chats, Media & Storage
+	bool tgLargeEmoji = true;
+	bool tgReplaceEmoji = true;
+	bool tgSpellchecker = true;
+	bool tgAutoDownloadDictionaries = true;
+	bool tgAskDownloadPath = false;
+	QString tgDownloadPath;
+	bool tgAutoDownloadPhotoPrivate = true;
+	bool tgAutoDownloadPhotoGroups = true;
+	bool tgAutoDownloadPhotoChannels = true;
+	bool tgAutoDownloadFilePrivate = false;
+	bool tgAutoDownloadFileGroups = false;
+	bool tgAutoDownloadFileChannels = false;
+	bool tgAutoPlayGif = true;
+	bool tgAutoPlayVideo = true;
+	QString tgCacheSizeText;
+
+	// Telegram Calls & Audio
+	QString tgPlaybackDeviceId;
+	QString tgCaptureDeviceId;
+	QString tgCameraDeviceId;
+	int tgCallOutputVolume = 100;
+	int tgCallInputVolume = 100;
+	bool tgCallAudioDucking = true;
+
+	// Telegram Connection & Proxy
+	int tgProxyMode = 1; // 0=Disabled, 1=System, 2=Enabled
+	bool tgTryIPv6 = false;
+	bool tgUseProxyForCalls = false;
+	int proxyType = 0; // Quick proxy editor: 0=SOCKS5, 1=HTTP, 2=MTProto
+	QString proxyHost;
+	int proxyPort = 1080;
+	QString proxyUser;
+	QString proxyPassword;
+
+	// ===== AyuGram Preferences (2-way synced with AyuSettings) =====
+	// Ghost Mode
+	bool useGlobalGhostMode = false;
 	bool ghostModeActive = false;
 	bool sendReadMessages = true;
 	bool sendReadStories = true;
@@ -227,31 +365,81 @@ struct SettingsSnapshot {
 	bool sendOfflineAfterOnline = false;
 	bool markReadAfterAction = true;
 	bool useScheduledMessages = false;
-	bool sendWithoutSoundInGhost = true;
+	int sendWithoutSoundMode = 1; // 0=Never, 1=InGhostMode, 2=Always
+	bool suggestGhostBeforeStory = true;
 
-	// AyuGram History & Spy (mirrors AyuSettings)
+	// Spy & Anti-Recall
 	bool saveDeletedMessages = true;
 	bool saveMessagesHistory = true;
 	bool saveForBots = false;
-	bool semiTransparentDeleted = true;
+	bool localPremium = false;
+	bool disableAds = true;
+
+	// AyuGram General & WebView
+	int translationProvider = 0; // 0=Telegram, 1=Google, 2=Yandex, 3=Native
+	int showPeerIdMode = 1;      // 0=Hidden, 1=TelegramApi, 2=BotApi
+	bool disableStories = false;
+	bool disableOpenLinkWarning = false;
+	bool collapseSimilarChannels = false;
+	bool hideSimilarChannels = false;
+	bool disableNotificationsDelay = true;
+	bool filterZalgo = true;
+	bool improveLinkPreviews = false;
+	bool showSeconds = true;
+	bool stickerConfirmation = false;
+	bool gifConfirmation = false;
+	bool voiceConfirmation = false;
+	bool roundConfirmation = false;
+	bool spoofWebviewAsAndroid = false;
+	bool increaseWebviewHeight = false;
+	bool increaseWebviewWidth = false;
+
+	// AyuGram Chats & Messages
+	bool showOnlyAddedEmojis = false;
+	bool unlimitedRecentStickers = false;
+	bool showChannelReactions = true;
+	bool showGroupReactions = true;
+	bool showPrivateReactions = true;
+	int channelBottomButton = 1; // 0=Hidden, 1=MuteUnmute, 2=Discuss
+	bool quickAdminShortcuts = false;
+	bool disableGreetingSticker = false;
+	bool showMessageShot = true;
+	bool replaceBottomInfoWithIcons = false;
 	QString deletedMark = QStringLiteral("[deleted]");
 	QString editedMark = QStringLiteral("[edited]");
-	bool filtersEnabled = true;
-	bool hideFromBlocked = false;
-	bool streamerMode = false;
+	bool removeMessageTail = false;
+	bool hideFastShare = false;
+	bool simpleQuotes = true;
+	bool semiTransparentDeleted = true;
+	int messageBubbleRadius = 16;
+	double wideMultiplier = 1.0;
+
+	// AyuGram Appearance & Context Menu
+	bool hideNotificationBadge = false;
+	bool hideNotificationCounters = false;
+	bool hideAllChatsFolder = false;
+	int avatarCorners = 16;
+	bool singleCornerRadius = false;
+	bool materialSwitches = true;
+	bool disableCustomBackgrounds = false;
+	bool hidePremiumStatuses = false;
+	QString monoFont;
 	bool showGhostToggleInTray = true;
+	bool showStreamerToggleInTray = false;
+	bool streamerMode = false;
+	int ctxReactions = 1;       // 0=Hidden, 1=Visible, 2=VisibleWithModifier
+	int ctxViews = 1;
+	int ctxHideMessage = 1;
+	int ctxUserMessages = 1;
+	int ctxMessageDetails = 1;
+	int ctxRepeatMessage = 0;
+	int ctxAddFilter = 1;
 
-	// Connection / Proxy
-	int proxyType = 0; // 0=None, 1=SOCKS5, 2=HTTP, 3=MTProto
-	QString proxyHost;
-	int proxyPort = 1080;
-	QString proxyUser;
-
-	// Appearance
-	QString skinPath;
-	int contactFontSize = 8;
-	bool forceLightTitleBar = true;
-	bool showReactions = true;
+	// AyuGram Filters & Other
+	bool filtersEnabled = true;
+	bool filtersEnabledInChats = true;
+	bool hideFromBlocked = false;
+	bool crashReporting = false;
 };
 
 } // namespace Nostalgy

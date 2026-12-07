@@ -8,6 +8,7 @@
 #include "nostalgy/ui/theme.h"
 
 #include "boxes/connection_box.h"
+#include "boxes/language_box.h"
 #include "ui/layers/box_content.h"
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -19,7 +20,11 @@
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
+#include "settings/sections/settings_local_passcode.h"
+#include "settings/sections/settings_privacy_security.h"
+#include "storage/storage_domain.h"
 #include "window/window_controller.h"
+#include "window/window_session_controller.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDir>
@@ -50,6 +55,32 @@ HostController::HostController(QObject *parent)
 			wnd->widget()->show();
 			wnd->widget()->raise();
 			wnd->widget()->activateWindow();
+			wnd->showSettings();
+		}
+	});
+	_backend->setNativeSettingsSectionHandler([this](const QString &sectionKey) {
+		_showingNativeSettings = true;
+		syncHostVisibility();
+		if (const auto wnd = Core::App().activePrimaryWindow()) {
+			wnd->widget()->show();
+			wnd->widget()->raise();
+			wnd->widget()->activateWindow();
+			if (const auto ctrl = wnd->sessionController()) {
+				if (sectionKey == QStringLiteral("passcode")) {
+					const bool has = ctrl->session().domain().local().hasLocalPasscode();
+					ctrl->showSettings(has ? Settings::LocalPasscodeManageId() : Settings::LocalPasscodeCreateId());
+					return;
+				}
+				if (sectionKey == QStringLiteral("cloud_password")) {
+					ctrl->showSettings(Settings::PrivacySecurityId());
+					return;
+				}
+				if (sectionKey == QStringLiteral("language")) {
+					static auto Guard = base::binary_guard();
+					Guard = LanguageBox::Show(ctrl);
+					return;
+				}
+			}
 			wnd->showSettings();
 		}
 	});
@@ -291,7 +322,7 @@ bool HostController::showTrayContextMenu(const QPoint &globalPos) {
 			QStringLiteral("Настройки NostalgyGram..."));
 		connect(actPrefs, &QAction::triggered, this, [this] {
 			activate();
-			_shell->showPreferences(0);
+			_shell->showPreferences();
 		});
 
 		auto *actUpdates = _trayMenu->addAction(
