@@ -30,6 +30,7 @@
 #include "data/data_session.h"
 #include "data/data_star_gift.h"
 #include "data/data_user.h"
+#include "data/data_web_page.h"
 #include "data/notify/data_notify_settings.h"
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_key.h"
@@ -195,6 +196,7 @@ void AyuGramBackend::setSession(Main::Session *session) {
 	_userpics.clear();
 	_thumbCache.clear();
 	_waitingThumbnails.clear();
+	_webPageRefs.clear();
 	_peersWaitingAvatars.clear();
 	_pendingContactUpdates.clear();
 	_pendingChatRefreshes.clear();
@@ -325,6 +327,54 @@ void AyuGramBackend::setSession(Main::Session *session) {
 		}
 	}, _sessionLifetime);
 
+	// Webpage previews resolve asynchronously (MTPDwebPagePending -> updateWebPage / resolveWebPages)
+	// and do NOT emit MessageUpdate::Flag::Edited. Subscribe directly so link thumbnails appear live.
+	_session->data().webPageUpdates(
+	) | rpl::on_next([=](not_null<WebPageData*> page) {
+		QSet<ChatKey> chatsToRefresh;
+		const auto it = _webPageRefs.constFind(page->id);
+		if (it != _webPageRefs.constEnd()) {
+			for (const auto &ref : it.value()) {
+				_thumbCache.remove(qMakePair(ref.first.peerId, ref.second));
+				chatsToRefresh.insert(ref.first);
+			}
+		}
+		if (const auto item = _session->data().findWebPageItem(page)) {
+			const auto peerId = static_cast<PeerKey>(item->history()->peer->id.value);
+			const MessageKey topicId = item->history()->peer->isForum() ? item->topicRootId().bare : 0;
+			_thumbCache.remove(qMakePair(peerId, item->id.bare));
+			chatsToRefresh.insert(ChatKey{ peerId, 0 });
+			if (topicId != 0) {
+				chatsToRefresh.insert(ChatKey{ peerId, topicId });
+			}
+		}
+		for (const ChatKey &k : chatsToRefresh) {
+			scheduleChatRefresh(k);
+		}
+	}, _sessionLifetime);
+
+	// Outgoing messages confirmed via updateShortSentMessage attach MediaWebPage in
+	// HistoryItem::updateSentContent() which fires itemResizeRequest (not MessageUpdate::Edited).
+	_session->data().itemResizeRequest(
+	) | rpl::on_next([=](not_null<const HistoryItem*> item) {
+		const auto peerId = static_cast<PeerKey>(item->history()->peer->id.value);
+		const MessageKey topicId = item->history()->peer->isForum() ? item->topicRootId().bare : 0;
+		scheduleChatRefresh(ChatKey{ peerId, 0 });
+		if (topicId != 0) {
+			scheduleChatRefresh(ChatKey{ peerId, topicId });
+		}
+	}, _sessionLifetime);
+
+	_session->data().itemDataChanges(
+	) | rpl::on_next([=](not_null<HistoryItem*> item) {
+		const auto peerId = static_cast<PeerKey>(item->history()->peer->id.value);
+		const MessageKey topicId = item->history()->peer->isForum() ? item->topicRootId().bare : 0;
+		scheduleChatRefresh(ChatKey{ peerId, 0 });
+		if (topicId != 0) {
+			scheduleChatRefresh(ChatKey{ peerId, topicId });
+		}
+	}, _sessionLifetime);
+
 	_session->downloaderTaskFinished(
 	) | rpl::on_next([=] {
 		if (!_waitingThumbnails.isEmpty()) {
@@ -355,7 +405,7 @@ void AyuGramBackend::setSession(Main::Session *session) {
 						if (_thumbCache.size() >= 512) {
 							_thumbCache.clear();
 						}
-						_thumbCache.insert(it.key(), scaled);
+						_thumbCache.insert(it.key(), CachedThumb{ wt.mediaId, scaled });
 						Q_EMIT messageThumbnailReady(wt.peerId, wt.msgId, scaled);
 					}
 					doneKeys.append(it.key());
@@ -990,14 +1040,15 @@ QImage AyuGramBackend::resolveThumbnail(not_null<HistoryItem*> item, const QSize
 	const auto peerKey = static_cast<PeerKey>(item->history()->peer->id.value);
 	const MessageKey msgKey = item->id.bare;
 	const auto cacheKey = qMakePair(peerKey, msgKey);
-	if (const auto cached = _thumbCache.constFind(cacheKey);
-		cached != _thumbCache.constEnd() && cached.value().size() == targetSize) {
-		return cached.value();
-	}
-
 	const auto origin = item->fullId();
 
-	if (const auto photo = media->photo()) {
+	if (const auto photo = media->photo(); photo && !photo->isNull()) {
+		if (const auto cached = _thumbCache.constFind(cacheKey);
+			cached != _thumbCache.constEnd()
+			&& cached.value().mediaId == photo->id
+			&& cached.value().image.size() == targetSize) {
+			return cached.value().image;
+		}
 		if (_photoViews.size() >= kMaxMediaViewsCached) {
 			_photoViews.clear();
 		}
@@ -1009,7 +1060,7 @@ QImage AyuGramBackend::resolveThumbnail(not_null<HistoryItem*> item, const QSize
 			const QImage scaled = fitThumbnailExact(smallImg->original(), targetSize);
 			if (!scaled.isNull()) {
 				if (_thumbCache.size() >= 512) _thumbCache.clear();
-				_thumbCache.insert(cacheKey, scaled);
+				_thumbCache.insert(cacheKey, CachedThumb{ photo->id, scaled });
 				_waitingThumbnails.remove(cacheKey);
 			}
 			return scaled;
@@ -1032,6 +1083,12 @@ QImage AyuGramBackend::resolveThumbnail(not_null<HistoryItem*> item, const QSize
 		if (!doc->hasThumbnail() && !doc->sticker()) {
 			return QImage();
 		}
+		if (const auto cached = _thumbCache.constFind(cacheKey);
+			cached != _thumbCache.constEnd()
+			&& cached.value().mediaId == doc->id
+			&& cached.value().image.size() == targetSize) {
+			return cached.value().image;
+		}
 		if (_docViews.size() >= kMaxMediaViewsCached) {
 			_docViews.clear();
 		}
@@ -1049,7 +1106,7 @@ QImage AyuGramBackend::resolveThumbnail(not_null<HistoryItem*> item, const QSize
 			const QImage scaled = fitThumbnailExact(ready->original(), targetSize);
 			if (!scaled.isNull()) {
 				if (_thumbCache.size() >= 512) _thumbCache.clear();
-				_thumbCache.insert(cacheKey, scaled);
+				_thumbCache.insert(cacheKey, CachedThumb{ doc->id, scaled });
 				_waitingThumbnails.remove(cacheKey);
 			}
 			return scaled;
@@ -1138,9 +1195,37 @@ MessageItem AyuGramBackend::buildMessageItem(not_null<HistoryItem*> item) const 
 	}
 
 	if (const auto media = item->media()) {
-		if (const auto photo = media->photo()) {
+		if (const auto wp = media->webpage()) {
+			if (_webPageRefs.size() >= 1024) {
+				_webPageRefs.clear();
+			}
+			auto &refs = _webPageRefs[wp->id];
+			const auto addRef = [&](const ChatKey &ck) {
+				const auto pair = qMakePair(ck, msg.id);
+				if (!refs.contains(pair)) {
+					refs.append(pair);
+				}
+			};
+			addRef(ChatKey{ msg.peerId, 0 });
+			if (msg.topicRootId != 0) {
+				addRef(ChatKey{ msg.peerId, msg.topicRootId });
+			}
+		}
+		if (const auto photo = media->photo(); photo && !photo->isNull()) {
 			msg.attachmentKind = AttachmentKind::Photo;
-			msg.attachmentTitle = QStringLiteral("Открыть фото");
+			if (const auto wp = media->webpage()) {
+				const QString site = wp->displayedSiteName();
+				if (!wp->title.isEmpty()) {
+					msg.attachmentTitle = wp->title;
+					msg.attachmentMeta = site;
+				} else if (!site.isEmpty()) {
+					msg.attachmentTitle = site;
+				} else {
+					msg.attachmentTitle = QStringLiteral("Открыть фото");
+				}
+			} else {
+				msg.attachmentTitle = QStringLiteral("Открыть фото");
+			}
 			QSize orig(photo->width(), photo->height());
 			if (orig.width() <= 0 || orig.height() <= 0) {
 				const auto &loc = photo->location(Data::PhotoSize::Small);

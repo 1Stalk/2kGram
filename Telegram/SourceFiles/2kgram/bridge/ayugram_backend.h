@@ -171,6 +171,10 @@ private:
 	mutable QVector<PendingPhotoSave> _pendingPhotoSaves;
 	mutable QHash<QPair<PeerKey, MessageKey>, QString> _savedMediaPaths;
 
+	struct CachedThumb {
+		uint64_t mediaId = 0;
+		QImage image;
+	};
 	struct WaitingThumbnail {
 		PeerKey peerId = 0;
 		MessageKey msgId = 0;
@@ -182,8 +186,9 @@ private:
 	mutable QHash<uint64_t, std::shared_ptr<Data::PhotoMedia>> _photoViews;
 	mutable QHash<uint64_t, std::shared_ptr<Data::DocumentMedia>> _docViews;
 	mutable QHash<PeerKey, Ui::PeerUserpicView> _userpics;
-	mutable QHash<QPair<PeerKey, MessageKey>, QImage> _thumbCache;
+	mutable QHash<QPair<PeerKey, MessageKey>, CachedThumb> _thumbCache;
 	mutable QHash<QPair<PeerKey, MessageKey>, WaitingThumbnail> _waitingThumbnails;
+	mutable QHash<uint64_t, QVector<QPair<ChatKey, MessageKey>>> _webPageRefs;
 	mutable QSet<PeerKey> _peersWaitingAvatars;
 	int _nextHistoryRequestId = 1;
 

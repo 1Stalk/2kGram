@@ -870,6 +870,7 @@ bool messageStructurallyEqual(const MessageItem &a, const MessageItem &b) {
 		|| a.attachmentKind != b.attachmentKind
 		|| a.attachmentTitle != b.attachmentTitle
 		|| a.attachmentMeta != b.attachmentMeta
+		|| a.thumbnailSize != b.thumbnailSize
 		|| a.reactions.size() != b.reactions.size()
 		|| a.entities.size() != b.entities.size()) {
 		return false;
@@ -978,7 +979,8 @@ void ChatPaneWidget::reloadMessages() {
 				for (const auto &m : msgs) {
 					if (!m.thumbnail.isNull()) {
 						auto it = _renderedMessages.find(m.id);
-						if (it != _renderedMessages.end() && it->thumbnail.isNull()) {
+						if (it != _renderedMessages.end()
+							&& (it->thumbnail.isNull() || it->thumbnail.cacheKey() != m.thumbnail.cacheKey())) {
 							it->thumbnail = m.thumbnail;
 							doc->addResource(
 								QTextDocument::ImageResource,
