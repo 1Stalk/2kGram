@@ -1,0 +1,86 @@
+name: Prepare Release Draft
+
+on:
+  push:
+    branches:
+      - dev
+      - main
+    paths:
+      - 'Telegram/SourceFiles/nostalgy/model/version.h'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  create-draft-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract version from version.h
+        id: ver
+        run: |
+          VERSION=$(grep -oP 'kAppVersion\s*=\s*"\K[^"]+' Telegram/SourceFiles/nostalgy/model/version.h)
+          if [ -z "$VERSION" ]; then
+            echo "::error::Failed to parse kAppVersion from Telegram/SourceFiles/nostalgy/model/version.h"
+            exit 1
+          fi
+          TAG="v${VERSION}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Detected version: ${VERSION} (tag: ${TAG})"
+
+      - name: Check if release or draft already exists
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.ver.outputs.tag }}"
+          EXISTS=$(gh api "repos/${{ github.repository }}/releases" --jq "[.[] | select(.tag_name == \"${TAG}\")] | length")
+          if [ "$EXISTS" != "0" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release or draft for ${TAG} already exists. Skipping."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create Draft Release
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          TAG="${{ steps.ver.outputs.tag }}"
+          ZIP_NAME="NostalgyGram-win64-${TAG}.zip"
+
+          cat <<EOF > release_notes.md
+          ### Установка (Windows x64)
+          1. Скачайте \`${ZIP_NAME}\` и распакуйте \`NostalgyGram.exe\`.
+          2. Запустите \`NostalgyGram.exe\` — при первом запуске можно в 1 клик скачать и применить скин QIP 2005, анимированные смайлы Kolobok и звуки QIP 2010.
+          3. Для работы через \`tg-ws-proxy\` поддерживаются ссылки \`tg://proxy?...\` в один клик.
+
+          ### Контрольная сумма (для автообновления)
+          <!-- Замените на строку SHA256 из вывода nostalgy/scripts/build-release.ps1 перед публикацией -->
+          SHA256: <REPLACE_WITH_SHA256>
+          EOF
+
+          URL=$(gh release create "$TAG" \
+            --draft \
+            --target "${{ github.sha }}" \
+            --title "NostalgyGramDesktop ${TAG}" \
+            --notes-file release_notes.md \
+            --generate-notes)
+
+          echo "Created draft release: ${URL}"
+          {
+            echo "### Draft Release Created"
+            echo "- **Version:** \`${TAG}\`"
+            echo "- **Expected asset:** \`${ZIP_NAME}\`"
+            echo "- **Link:** ${URL}"
+            echo ""
+            echo "Run \`.\nostalgy\scripts\build-release.ps1\` locally, upload \`${ZIP_NAME}\`, paste the \`SHA256\` line, and click **Publish release**."
+          } >> "$GITHUB_STEP_SUMMARY"
