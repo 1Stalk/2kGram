@@ -56,14 +56,14 @@ public:
 	ChatWindow *openChatAtMessage(const ChatKey &chat, MessageKey msgId);
 	void showPeerInfo(PeerKey peerId);
 	void showGlobalSearch();
-	void showPreferences(int sectionIndex = -1, int subTabIndex = -1);
+	void showPreferences(int sectionIndex = -1, int subTabIndex = -1, QWidget *parentOverride = nullptr);
 	void showHistory(PeerKey peerId = 0);
 	void showPackSetup();
 	void maybePromptFirstRunPackSetup();
 	void showUpdates(bool triggerCheck = true);
 	void maybeAutoCheckUpdates();
-	bool handleProxyLink(const QString &urlStr);
-	void promptApplyProxy(const ProxyServerItem &item);
+	bool handleProxyLink(const QString &urlStr, QWidget *parentOverride = nullptr);
+	void promptApplyProxy(const ProxyServerItem &item, QWidget *parentOverride = nullptr);
 	void showLoginWindow();
 	void showPopup(const ChatKey &chat, const QString &senderName, const QString &text, bool autoHide = true);
 

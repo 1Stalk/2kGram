@@ -508,6 +508,14 @@ void Controller::sideBarChanged() {
 }
 
 void Controller::activate() {
+	// NostalgyGram begin
+	if (isPrimary()) {
+		if (const auto ng = Core::App().nostalgy(); ng && ng->shouldHideMainWindow()) {
+			ng->activate();
+			return;
+		}
+	}
+	// NostalgyGram end
 	_widget.activate();
 }
 

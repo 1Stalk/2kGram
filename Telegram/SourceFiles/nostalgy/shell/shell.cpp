@@ -546,14 +546,17 @@ void Shell::showGlobalSearch() {
 	dlg->activateWindow();
 }
 
-void Shell::showPreferences(int sectionIndex, int subTabIndex) {
+void Shell::showPreferences(int sectionIndex, int subTabIndex, QWidget *parentOverride) {
 	_settings.defaultChatMode = _chatMode;
 	_settings.compactMode = _compactMode;
 	if (_backend) {
 		_backend->populateCoreSettings(_settings);
 		_settings.ghostModeActive = _backend->ghostModeActive();
 	}
-	auto *dlg = new PreferencesDialog(_settings, _backend, _contactList.get());
+	QWidget *parentWidget = parentOverride
+		? parentOverride
+		: ((_contactList && _contactList->isVisible()) ? static_cast<QWidget*>(_contactList.get()) : nullptr);
+	auto *dlg = new PreferencesDialog(_settings, _backend, parentWidget);
 	dlg->setAttribute(Qt::WA_DeleteOnClose, true);
 	dlg->selectSection(sectionIndex >= 0 ? sectionIndex : PreferencesDialog::SecNostalgyGram, subTabIndex);
 	connect(dlg, &PreferencesDialog::settingsApplied, this, [this](const SettingsSnapshot &next) {
@@ -701,17 +704,19 @@ void Shell::maybeAutoCheckUpdates() {
 	_updateManager->checkForUpdates(false);
 }
 
-bool Shell::handleProxyLink(const QString &urlStr) {
+bool Shell::handleProxyLink(const QString &urlStr, QWidget *parentOverride) {
 	const auto parsed = ProxyConfirmDialog::parseProxyUrl(urlStr);
 	if (!parsed.has_value()) {
 		return false;
 	}
-	promptApplyProxy(*parsed);
+	promptApplyProxy(*parsed, parentOverride);
 	return true;
 }
 
-void Shell::promptApplyProxy(const ProxyServerItem &item) {
-	QWidget *parentWidget = (_contactList && _contactList->isVisible()) ? static_cast<QWidget*>(_contactList.get()) : nullptr;
+void Shell::promptApplyProxy(const ProxyServerItem &item, QWidget *parentOverride) {
+	QWidget *parentWidget = parentOverride
+		? parentOverride
+		: ((_contactList && _contactList->isVisible()) ? static_cast<QWidget*>(_contactList.get()) : nullptr);
 	auto *dlg = new ProxyConfirmDialog(item, parentWidget);
 	dlg->setAttribute(Qt::WA_DeleteOnClose, true);
 	connect(dlg, &QDialog::accepted, this, [this, item] {

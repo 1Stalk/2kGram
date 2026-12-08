@@ -27,6 +27,7 @@ public:
 	void stop();
 
 	[[nodiscard]] bool isVisible() const;
+	[[nodiscard]] QWidget *windowWidget() const { return _window.get(); }
 	void activate();
 	void hide();
 

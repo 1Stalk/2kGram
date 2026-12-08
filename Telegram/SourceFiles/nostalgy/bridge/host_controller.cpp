@@ -5,6 +5,7 @@
 #include "nostalgy/packs/sound_manager.h"
 #include "nostalgy/shell/shell.h"
 #include "nostalgy/ui/contact_list_window.h"
+#include "nostalgy/ui/preferences_dialog.h"
 #include "nostalgy/ui/theme.h"
 
 #include "boxes/connection_box.h"
@@ -100,13 +101,8 @@ HostController::HostController(QObject *parent)
 
 	_login = std::make_unique<LoginBridge>(this);
 	connect(_login.get(), &LoginBridge::proxySettingsRequested, this, [this] {
-		_showingNativeSettings = true;
-		syncHostVisibility();
-		if (const auto wnd = Core::App().activePrimaryWindow()) {
-			wnd->widget()->show();
-			wnd->widget()->raise();
-			wnd->widget()->activateWindow();
-			wnd->show(ProxiesBoxController::CreateOwningBox(&wnd->account()));
+		if (_shell) {
+			_shell->showPreferences(PreferencesDialog::SecAdvanced, 0, primaryWidget());
 		}
 	});
 }
@@ -202,6 +198,16 @@ bool HostController::isActiveForTrayMenu() const {
 	return false;
 }
 
+QWidget *HostController::primaryWidget() const {
+	if (!_enabled) {
+		return nullptr;
+	}
+	if (_backend && _backend->session() != nullptr) {
+		return _shell ? _shell->contactListWindow() : nullptr;
+	}
+	return _login ? _login->windowWidget() : nullptr;
+}
+
 void HostController::activate() {
 	_showingNativeSettings = false;
 	if (shouldHideMainWindow()) {
@@ -240,7 +246,7 @@ bool HostController::handleLocalUrl(const QString &url) {
 	if (!_enabled || !_shell) {
 		return false;
 	}
-	return _shell->handleProxyLink(url);
+	return _shell->handleProxyLink(url, primaryWidget());
 }
 
 bool HostController::showTrayContextMenu(const QPoint &globalPos) {

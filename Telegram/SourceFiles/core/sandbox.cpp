@@ -31,6 +31,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/ui_utility.h"
 #include "ui/effects/animations.h"
 
+// NostalgyGram begin
+#include "nostalgy/bridge/host_controller.h"
+// NostalgyGram end
+
 #ifdef Q_OS_MAC
 #include "platform/mac/global_menu_mac.h"
 #endif // Q_OS_MAC
@@ -837,6 +841,17 @@ void Sandbox::closeApplication() {
 uint64 Sandbox::execExternal(const QString &cmd) {
 	DEBUG_LOG(("Sandbox Info: executing external command '%1'").arg(cmd));
 	if (cmd == "show") {
+		// NostalgyGram begin
+		if (Core::IsAppLaunched()) {
+			if (const auto ng = Core::App().nostalgy(); ng && ng->shouldHideMainWindow()) {
+				ng->activate();
+				if (const auto widget = ng->primaryWidget()) {
+					return Platform::ActivationWindowId(widget);
+				}
+				return 0;
+			}
+		}
+		// NostalgyGram end
 		if (Core::IsAppLaunched() && Core::App().activePrimaryWindow()) {
 			const auto window = Core::App().activePrimaryWindow();
 			window->activate();

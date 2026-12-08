@@ -493,6 +493,7 @@ void Application::run() {
 	// NostalgyGram begin
 	_nostalgy = std::make_unique<Nostalgy::HostController>();
 	_nostalgy->start();
+	checkStartUrls();
 	// NostalgyGram end
 
 	Test::Fire(u"launch_finished"_q);

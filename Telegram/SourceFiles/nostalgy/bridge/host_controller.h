@@ -6,6 +6,7 @@
 
 class History;
 class QMenu;
+class QWidget;
 
 namespace Main {
 class Session;
@@ -33,6 +34,7 @@ public:
 	[[nodiscard]] bool shouldHideMainWindow() const;
 	[[nodiscard]] bool hasActiveWindow() const;
 	[[nodiscard]] bool isActiveForTrayMenu() const;
+	[[nodiscard]] QWidget *primaryWidget() const;
 
 	void activate();
 	void hideToTray();
