@@ -130,7 +130,7 @@ Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *paren
 				showPopup(chat, sender, text, true);
 			}
 			const bool muteActive = activeForChat && _settings.soundMuteInActiveChat;
-			if (_soundManager && !muteActive && (!_backend->ghostModeActive())) {
+			if (_soundManager && !muteActive) {
 				_soundManager->play(SoundEvent::IncomingMessage);
 			}
 		});

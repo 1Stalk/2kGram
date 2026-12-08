@@ -56,6 +56,7 @@
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
+#include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QMap>
@@ -63,6 +64,17 @@
 #include <QtGui/QLinearGradient>
 #include <QtGui/QPainterPath>
 #include <algorithm>
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#endif
 
 namespace Gram2k {
 namespace {
@@ -226,6 +238,11 @@ void AyuGramBackend::setSession(Main::Session *session) {
 	// Request both main dialogs and Archived folder dialogs while native MainWindow stays hidden.
 	_session->api().requestDialogs();
 	_session->api().requestDialogs(_session->data().folder(Data::Folder::kId));
+	// Preload cloud default notification settings so NotifySettings::isMuted(peer)
+	// does not default to true for private chats/groups inheriting global defaults.
+	_session->api().requestNotifySettings(MTP_inputNotifyUsers());
+	_session->api().requestNotifySettings(MTP_inputNotifyChats());
+	_session->api().requestNotifySettings(MTP_inputNotifyBroadcasts());
 
 	_session->changes().peerUpdates(
 		Data::PeerUpdate::Flag::Name
@@ -246,7 +263,9 @@ void AyuGramBackend::setSession(Main::Session *session) {
 				const auto prevIt = _peerOnlineCache.constFind(pid);
 				const bool wasOnline = (prevIt != _peerOnlineCache.constEnd()) ? prevIt.value() : nowOnline;
 				_peerOnlineCache.insert(pid, nowOnline);
-				if (!wasOnline && nowOnline && !_session->data().notifySettings().isMuted(u)) {
+				const auto &ns = _session->data().notifySettings();
+				const bool mutedUser = ns.muteUnknown(u) ? false : ns.isMuted(u);
+				if (!wasOnline && nowOnline && !mutedUser) {
 					Q_EMIT contactCameOnline(pid);
 				}
 			}
@@ -308,7 +327,14 @@ void AyuGramBackend::setSession(Main::Session *session) {
 
 		if (update.flags & Data::MessageUpdate::Flag::NewAdded) {
 			const auto msg = buildMessageItem(item);
-			const bool isMutedPeer = _session->data().notifySettings().isMuted(item->history()->peer);
+			const auto peer = item->history()->peer;
+			auto &ns = _session->data().notifySettings();
+			if (ns.muteUnknown(peer)) {
+				ns.request(peer);
+			}
+			const bool isMutedPeer = ns.muteUnknown(peer)
+				? !peer->isUser()
+				: ns.isMuted(peer);
 			if (!item->out() && !item->isService() && !isMutedPeer) {
 				const QString preview = !msg.text.isEmpty()
 					? msg.text
@@ -603,13 +629,25 @@ void AyuGramBackend::playLocalSoundFile(const QString &filePath) {
 	if (filePath.isEmpty() || !QFileInfo::exists(filePath)) {
 		return;
 	}
+	bool played = false;
 	_sfxTrack = Media::Audio::Current().createTrack();
 	if (_sfxTrack) {
 		_sfxTrack->fillFromFile(filePath);
 		if (!_sfxTrack->failed()) {
-			_sfxTrack->playOnce();
+			const int vol = Core::App().settings().notificationsVolume();
+			const float64 gain = (vol > 0) ? (float64(vol) / 100.0) : 1.0;
+			_sfxTrack->playOnce(gain);
+			played = true;
 		}
 	}
+#ifdef Q_OS_WIN
+	if (!played && filePath.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive)) {
+		const std::wstring wpath = QDir::toNativeSeparators(filePath).toStdWString();
+		::PlaySoundW(wpath.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+	}
+#else
+	Q_UNUSED(played);
+#endif
 }
 
 QImage AyuGramBackend::resolveAvatar(not_null<PeerData*> peer) const {
@@ -699,7 +737,11 @@ ContactItem AyuGramBackend::buildPeerContactItem(not_null<PeerData*> peer, bool 
 	c.peerId = static_cast<PeerKey>(peer->id.value);
 	c.isSelf = peer->isSelf();
 	c.isForum = !peer->isSelf() && peer->isForum();
-	c.isMuted = _session ? _session->data().notifySettings().isMuted(peer) : false;
+	c.isMuted = false;
+	if (_session) {
+		const auto &ns = _session->data().notifySettings();
+		c.isMuted = ns.muteUnknown(peer) ? !peer->isUser() : ns.isMuted(peer);
+	}
 	c.displayName = peer->isSelf() ? QStringLiteral("Saved Messages") : peer->name();
 	if (!peer->isSelf()) {
 		if (const auto u = peer->username(); !u.isEmpty()) {
