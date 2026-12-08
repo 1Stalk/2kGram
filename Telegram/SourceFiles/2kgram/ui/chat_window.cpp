@@ -13,6 +13,7 @@
 #include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTextStream>
+#include <QtCore/QTimer>
 #include <QtCore/QUrl>
 #include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QClipboard>
@@ -34,6 +35,7 @@
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QSplitter>
 #include <QtWidgets/QStackedWidget>
+#include <QtWidgets/QToolTip>
 #include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QWidgetAction>
 
@@ -49,6 +51,7 @@ QipGradientTextBrowser::QipGradientTextBrowser(QWidget *parent)
 		"QTextBrowser { border: 1px solid #A0A0A0; background: transparent; color: #000000; font-family: 'Tahoma'; font-size: 8pt; }"
 	));
 	viewport()->setAutoFillBackground(false);
+	viewport()->setMouseTracking(true);
 }
 
 void QipGradientTextBrowser::paintEvent(QPaintEvent *event) {
@@ -74,6 +77,28 @@ void QipGradientTextBrowser::mousePressEvent(QMouseEvent *event) {
 	QTextBrowser::mousePressEvent(event);
 }
 
+void QipGradientTextBrowser::mouseMoveEvent(QMouseEvent *event) {
+	const QString href = anchorAt(event->pos());
+	if (!href.isEmpty()) {
+		viewport()->setCursor(Qt::PointingHandCursor);
+		if (href.startsWith(QStringLiteral("gram2k://copy/"))) {
+			setToolTip(QStringLiteral("Нажмите, чтобы скопировать"));
+		} else if (href.startsWith(QStringLiteral("gram2k://media/"))) {
+			setToolTip(QStringLiteral("Нажмите, чтобы открыть"));
+		} else if (href.startsWith(QStringLiteral("gram2k://voice/"))) {
+			setToolTip(QStringLiteral("Воспроизвести / пауза"));
+		} else {
+			setToolTip(href);
+		}
+	} else {
+		viewport()->setCursor(Qt::IBeamCursor);
+		if (!toolTip().isEmpty()) {
+			setToolTip(QString());
+		}
+	}
+	QTextBrowser::mouseMoveEvent(event);
+}
+
 void QipGradientTextBrowser::mouseReleaseEvent(QMouseEvent *event) {
 	if (event->button() == Qt::LeftButton && !_pressedActionHref.isEmpty()) {
 		const QString href = _pressedActionHref;
@@ -94,6 +119,7 @@ QipGradientPlainTextEdit::QipGradientPlainTextEdit(QWidget *parent)
 		"QPlainTextEdit { border: 1px solid #A0A0A0; background: transparent; color: #000000; font-family: 'Tahoma'; font-size: 8pt; }"
 	));
 	viewport()->setAutoFillBackground(false);
+	viewport()->setMouseTracking(true);
 }
 
 void QipGradientPlainTextEdit::paintEvent(QPaintEvent *event) {
@@ -406,10 +432,24 @@ void ChatPaneWidget::setupUi() {
 	_historyView->setOpenLinks(false);
 	_historyView->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(_historyView, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
-		MessageRenderer::handleAnchorClick(url, _backend, _chat);
+		MessageRenderer::handleAnchorClick(
+			url,
+			_backend,
+			_chat,
+			&_renderedMessages,
+			[this](const QString &) { showCopyToast(); });
 	});
 	connect(_historyView, &QWidget::customContextMenuRequested, this, &ChatPaneWidget::showHistoryContextMenu);
 	_historyView->viewport()->installEventFilter(this);
+
+	_copyToastLabel = new QLabel(_historyView->viewport());
+	_copyToastLabel->setStyleSheet(QStringLiteral(
+		"QLabel { background: #E4F0FC; border: 1px solid #357EC9; color: #0B3566; "
+		"font-family: Tahoma; font-size: 8pt; font-weight: bold; padding: 3px 9px; }"));
+	_copyToastLabel->hide();
+	_copyToastTimer = new QTimer(this);
+	_copyToastTimer->setSingleShot(true);
+	connect(_copyToastTimer, &QTimer::timeout, _copyToastLabel, &QWidget::hide);
 
 	_scrollDownBtn = new QipScrollDownButton(_historyView->viewport());
 	_scrollDownBtn->hide();
@@ -1034,11 +1074,20 @@ void ChatPaneWidget::showHistoryContextMenu(const QPoint &pos) {
 	QMenu menu(this);
 	menu.setStyleSheet(Theme::popupMenuStyleSheet());
 
+	QAction *actCopyCode = nullptr;
 	QAction *actMediaOpen = nullptr;
 	QAction *actMediaSaveAs = nullptr;
 	QAction *actMediaShowFolder = nullptr;
 	QAction *actOpenUrl = nullptr;
 	QAction *actCopyUrl = nullptr;
+
+	const QString copySnippet = anchorHref.startsWith(QStringLiteral("gram2k://copy/"))
+		? MessageRenderer::resolveCopySnippet(QUrl(anchorHref), _renderedMessages)
+		: QString();
+	if (!copySnippet.isEmpty()) {
+		actCopyCode = menu.addAction(Theme::icon(Theme::IconId::Quote), QStringLiteral("Копировать код"));
+		menu.addSeparator();
+	}
 
 	if (hasMedia && _backend) {
 		if (msgIt->attachmentKind == AttachmentKind::Voice) {
@@ -1077,7 +1126,12 @@ void ChatPaneWidget::showHistoryContextMenu(const QPoint &pos) {
 	QAction *chosen = menu.exec(_historyView->viewport()->mapToGlobal(pos));
 	if (!chosen) return;
 
-	if (chosen == actMediaOpen && _backend) {
+	if (chosen == actCopyCode && !copySnippet.isEmpty()) {
+		if (auto *cb = QApplication::clipboard()) {
+			cb->setText(copySnippet);
+		}
+		showCopyToast();
+	} else if (chosen == actMediaOpen && _backend) {
 		if (msgIt->attachmentKind == AttachmentKind::Voice) {
 			_backend->toggleVoicePlayback(_chat, clickMsgId);
 		} else {
@@ -1138,12 +1192,35 @@ void ChatPaneWidget::appendMessageHtml(const MessageItem &msg) {
 }
 
 void ChatPaneWidget::repositionScrollDownButton() {
-	if (!_scrollDownBtn || !_historyView) return;
+	if (_scrollDownBtn && _historyView) {
+		const QSize vp = _historyView->viewport()->size();
+		const int x = qMax(4, vp.width() - _scrollDownBtn->width() - 8);
+		const int y = qMax(4, vp.height() - _scrollDownBtn->height() - 8);
+		_scrollDownBtn->move(x, y);
+		_scrollDownBtn->raise();
+	}
+	if (_copyToastLabel && _copyToastLabel->isVisible() && _historyView) {
+		const QSize vp = _historyView->viewport()->size();
+		const int x = qMax(6, (vp.width() - _copyToastLabel->width()) / 2);
+		const int y = qMax(6, vp.height() - _copyToastLabel->height() - 10);
+		_copyToastLabel->move(x, y);
+		_copyToastLabel->raise();
+	}
+}
+
+void ChatPaneWidget::showCopyToast(const QString &text) {
+	if (!_copyToastLabel || !_historyView) return;
+	_copyToastLabel->setText(text);
+	_copyToastLabel->adjustSize();
 	const QSize vp = _historyView->viewport()->size();
-	const int x = qMax(4, vp.width() - _scrollDownBtn->width() - 8);
-	const int y = qMax(4, vp.height() - _scrollDownBtn->height() - 8);
-	_scrollDownBtn->move(x, y);
-	_scrollDownBtn->raise();
+	const int x = qMax(6, (vp.width() - _copyToastLabel->width()) / 2);
+	const int y = qMax(6, vp.height() - _copyToastLabel->height() - 10);
+	_copyToastLabel->move(x, y);
+	_copyToastLabel->show();
+	_copyToastLabel->raise();
+	if (_copyToastTimer) {
+		_copyToastTimer->start(1600);
+	}
 }
 
 void ChatPaneWidget::updateScrollDownButtonVisibility() {
@@ -1228,7 +1305,9 @@ void ChatPaneWidget::sendCurrentInput() {
 	QString text = _inputEdit->toPlainText().trimmed();
 	if (text.isEmpty()) return;
 	if (_convertSmiliesToEmojiOnSend && _smilies && _smilies->hasPack()) {
-		text = _smilies->convertCodesToUnicodeEmoji(text);
+		text = MessageRenderer::transformOutsideCode(text, [this](const QString &part) {
+			return _smilies->convertCodesToUnicodeEmoji(part);
+		});
 	}
 	const ReplyQuote replyToSend = _pendingReply;
 	clearPendingReply();

@@ -12,6 +12,7 @@
 class QComboBox;
 class QLabel;
 class QStackedWidget;
+class QTimer;
 
 namespace Gram2k {
 
@@ -31,6 +32,7 @@ public:
 protected:
 	void paintEvent(QPaintEvent *event) override;
 	void mousePressEvent(QMouseEvent *event) override;
+	void mouseMoveEvent(QMouseEvent *event) override;
 	void mouseReleaseEvent(QMouseEvent *event) override;
 
 private:
@@ -138,6 +140,7 @@ private:
 	void repositionScrollDownButton();
 	void updateScrollDownButtonVisibility();
 	void scrollToBottom();
+	void showCopyToast(const QString &text = QStringLiteral("✓ Скопировано в буфер обмена"));
 	void updateAnimatorAttachment(bool wantActive);
 	void onSmileyFrameTick(const QSet<QString> &changedIds);
 
@@ -170,6 +173,8 @@ private:
 
 	QipGradientTextBrowser *_historyView = nullptr;
 	QipScrollDownButton *_scrollDownBtn = nullptr;
+	QLabel *_copyToastLabel = nullptr;
+	QTimer *_copyToastTimer = nullptr;
 
 	QWidget *_inputContainer = nullptr;
 	QWidget *_replyBanner = nullptr;

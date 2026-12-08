@@ -146,12 +146,33 @@ struct ReplyQuote {
 	[[nodiscard]] bool isValid() const { return replyToMsgId != 0; }
 };
 
+enum class TextEntityKind {
+	Bold,
+	Italic,
+	Underline,
+	StrikeOut,
+	Code,       // inline `code` (click to copy)
+	Pre,        // fenced ```lang\ncode\n``` (click to copy + optional language)
+	Blockquote, // quoted block
+	Spoiler,    // ||spoiler||
+	Url,        // auto-detected URL
+	CustomUrl,  // [label](url), data = url
+};
+
+struct MessageEntity {
+	TextEntityKind kind = TextEntityKind::Code;
+	int offset = 0; // UTF-16 offset into MessageItem::text
+	int length = 0; // UTF-16 length
+	QString data;   // language for Pre, URL for CustomUrl
+};
+
 struct MessageItem {
 	MessageKey id = 0;
 	PeerKey peerId = 0;
 	MessageKey topicRootId = 0;
 	QString senderName;
 	QString text;
+	QVector<MessageEntity> entities;
 	QDateTime timestamp;
 	bool outgoing = false;
 	bool isDeleted = false; // AyuGram Anti-Recall

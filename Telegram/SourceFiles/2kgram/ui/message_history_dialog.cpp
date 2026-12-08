@@ -204,7 +204,16 @@ void MessageHistoryDialog::setupUi() {
 	_historyView->setOpenLinks(false);
 	_historyView->setContextMenuPolicy(Qt::CustomContextMenu);
 	connect(_historyView, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
-		MessageRenderer::handleAnchorClick(url, _backend, ChatKey{ _currentPeer, 0 });
+		MessageRenderer::handleAnchorClick(
+			url,
+			_backend,
+			ChatKey{ _currentPeer, 0 },
+			&_renderedMessages,
+			[this](const QString &) {
+				if (_searchStatus) {
+					_searchStatus->setText(QStringLiteral("✓ Скопировано в буфер обмена"));
+				}
+			});
 	});
 	connect(_historyView, &QWidget::customContextMenuRequested, this, &MessageHistoryDialog::showHistoryContextMenu);
 	_historyView->viewport()->installEventFilter(this);
@@ -503,11 +512,20 @@ void MessageHistoryDialog::showHistoryContextMenu(const QPoint &pos) {
 	QMenu menu(this);
 	menu.setStyleSheet(Theme::popupMenuStyleSheet());
 
+	QAction *actCopyCode = nullptr;
 	QAction *actMediaOpen = nullptr;
 	QAction *actMediaSaveAs = nullptr;
 	QAction *actMediaShowFolder = nullptr;
 	QAction *actOpenUrl = nullptr;
 	QAction *actCopyUrl = nullptr;
+
+	const QString copySnippet = anchorHref.startsWith(QStringLiteral("gram2k://copy/"))
+		? MessageRenderer::resolveCopySnippet(QUrl(anchorHref), _renderedMessages)
+		: QString();
+	if (!copySnippet.isEmpty()) {
+		actCopyCode = menu.addAction(Theme::icon(Theme::IconId::Quote), QStringLiteral("Копировать код"));
+		menu.addSeparator();
+	}
 
 	if (hasMedia && _backend && _currentPeer != 0) {
 		actMediaOpen = (msgIt->attachmentKind == AttachmentKind::Voice)
@@ -530,7 +548,10 @@ void MessageHistoryDialog::showHistoryContextMenu(const QPoint &pos) {
 	QAction *chosen = menu.exec(_historyView->viewport()->mapToGlobal(pos));
 	if (!chosen) return;
 
-	if (chosen == actMediaOpen && _backend) {
+	if (chosen == actCopyCode && !copySnippet.isEmpty()) {
+		if (auto *cb = QApplication::clipboard()) cb->setText(copySnippet);
+		if (_searchStatus) _searchStatus->setText(QStringLiteral("✓ Скопировано в буфер обмена"));
+	} else if (chosen == actMediaOpen && _backend) {
 		if (msgIt->attachmentKind == AttachmentKind::Voice) {
 			_backend->toggleVoicePlayback(curKey, clickMsgId);
 		} else {

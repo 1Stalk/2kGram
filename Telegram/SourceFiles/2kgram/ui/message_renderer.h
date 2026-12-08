@@ -2,9 +2,11 @@
 
 #include "2kgram/model/types.h"
 
+#include <QtCore/QHash>
 #include <QtCore/QSet>
 #include <QtCore/QString>
 #include <QtCore/QUrl>
+#include <functional>
 
 class QTextDocument;
 
@@ -14,6 +16,20 @@ class IShellBackend;
 class SmileyManager;
 
 namespace MessageRenderer {
+
+struct ParsedMarkdown {
+	QString text;
+	QVector<MessageEntity> entities;
+};
+
+// Parses Telegram-style Markdown (`inline code`, ```lang\nblock\n```, ```\nblock\n```,
+// **bold**, __italic__, ~~strike~~, ||spoiler||, [label](url)) into plain text + entities.
+[[nodiscard]] ParsedMarkdown parseMarkdown(const QString &input);
+
+// Transforms only text outside backtick code/pre fences (e.g. for ASCII smiley conversion on send).
+[[nodiscard]] QString transformOutsideCode(
+	const QString &input,
+	const std::function<QString(const QString &)> &transformFn);
 
 // Renders a MessageItem into classic QIP 2005 HTML and registers any thumbnail/placeholder/smiley
 // image resources on `doc` with exact pre-reserved dimensions (Zero Layout Shift).
@@ -36,8 +52,18 @@ bool updateVoiceLabelInPlace(
 	bool playing,
 	const QString &progressText);
 
-// Handles gram2k://media/<id>, gram2k://voice/<id>, and external http(s)/tg links.
-void handleAnchorClick(const QUrl &url, IShellBackend *backend, const ChatKey &chat);
+// Extracts raw text to copy for a gram2k://copy/<msgId>/<entityIndex> anchor, or empty string.
+[[nodiscard]] QString resolveCopySnippet(
+	const QUrl &url,
+	const QHash<MessageKey, MessageItem> &messages);
+
+// Handles gram2k://copy/<msgId>/<idx>, gram2k://media/<id>, gram2k://voice/<id>, and external links.
+void handleAnchorClick(
+	const QUrl &url,
+	IShellBackend *backend,
+	const ChatKey &chat,
+	const QHash<MessageKey, MessageItem> *messages = nullptr,
+	const std::function<void(const QString &)> &onCopied = {});
 
 } // namespace MessageRenderer
 } // namespace Gram2k

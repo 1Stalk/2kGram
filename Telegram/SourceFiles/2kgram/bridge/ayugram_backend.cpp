@@ -1,4 +1,5 @@
 #include "2kgram/bridge/ayugram_backend.h"
+#include "2kgram/ui/message_renderer.h"
 
 #include "api/api_common.h"
 #include "api/api_premium.h"
@@ -49,6 +50,7 @@
 #include "ui/empty_userpic.h"
 #include "ui/image/image.h"
 #include "ui/painter.h"
+#include "ui/text/text_entity.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
@@ -1012,7 +1014,34 @@ MessageItem AyuGramBackend::buildMessageItem(not_null<HistoryItem*> item) const 
 	msg.peerId = static_cast<PeerKey>(item->history()->peer->id.value);
 	msg.topicRootId = item->history()->peer->isForum() ? item->topicRootId().bare : 0;
 	msg.senderName = item->from()->name();
-	msg.text = item->originalText().text;
+	const auto origText = item->originalText();
+	msg.text = origText.text;
+	msg.entities.reserve(origText.entities.size());
+	for (const auto &ent : origText.entities) {
+		TextEntityKind kind;
+		switch (ent.type()) {
+		case EntityType::Bold: kind = TextEntityKind::Bold; break;
+		case EntityType::Italic: kind = TextEntityKind::Italic; break;
+		case EntityType::Underline: kind = TextEntityKind::Underline; break;
+		case EntityType::StrikeOut: kind = TextEntityKind::StrikeOut; break;
+		case EntityType::Code: kind = TextEntityKind::Code; break;
+		case EntityType::Pre: kind = TextEntityKind::Pre; break;
+		case EntityType::Blockquote: kind = TextEntityKind::Blockquote; break;
+		case EntityType::Spoiler: kind = TextEntityKind::Spoiler; break;
+		case EntityType::Url: kind = TextEntityKind::Url; break;
+		case EntityType::CustomUrl: kind = TextEntityKind::CustomUrl; break;
+		default: continue;
+		}
+		if (ent.offset() < 0 || ent.length() <= 0) {
+			continue;
+		}
+		MessageEntity me;
+		me.kind = kind;
+		me.offset = ent.offset();
+		me.length = ent.length();
+		me.data = ent.data();
+		msg.entities.append(std::move(me));
+	}
 	msg.timestamp = QDateTime::fromSecsSinceEpoch(item->date());
 	msg.outgoing = item->out();
 	msg.isDeleted = item->isDeleted();
@@ -1225,7 +1254,37 @@ void AyuGramBackend::sendMessage(const ChatKey &chat, const QString &text, const
 		}
 	}
 	auto msg = Api::MessageToSend(action);
-	msg.textWithTags = { text, {} };
+	const auto parsed = MessageRenderer::parseMarkdown(text);
+	EntitiesInText tgEntities;
+	tgEntities.reserve(parsed.entities.size());
+	for (const auto &ent : parsed.entities) {
+		EntityType type = EntityType::Invalid;
+		QString data = ent.data;
+		switch (ent.kind) {
+		case TextEntityKind::Bold: type = EntityType::Bold; break;
+		case TextEntityKind::Italic: type = EntityType::Italic; break;
+		case TextEntityKind::Underline: type = EntityType::Underline; break;
+		case TextEntityKind::StrikeOut: type = EntityType::StrikeOut; break;
+		case TextEntityKind::Code: type = EntityType::Code; break;
+		case TextEntityKind::Pre:
+			type = EntityType::Pre;
+			if (data.compare(QStringLiteral("c#"), Qt::CaseInsensitive) == 0) {
+				data = QStringLiteral("csharp");
+			}
+			break;
+		case TextEntityKind::Blockquote: type = EntityType::Blockquote; break;
+		case TextEntityKind::Spoiler: type = EntityType::Spoiler; break;
+		case TextEntityKind::CustomUrl: type = EntityType::CustomUrl; break;
+		case TextEntityKind::Url: continue; // auto-detected by PrepareForSending
+		}
+		if (type != EntityType::Invalid && ent.length > 0) {
+			tgEntities.push_back(EntityInText(type, ent.offset, ent.length, data));
+		}
+	}
+	msg.textWithTags = {
+		parsed.text,
+		TextUtilities::ConvertEntitiesToTextTags(tgEntities)
+	};
 	_session->api().sendMessage(std::move(msg));
 	scheduleChatRefresh(chat);
 	Q_EMIT outgoingMessageSent(chat.peerId);
