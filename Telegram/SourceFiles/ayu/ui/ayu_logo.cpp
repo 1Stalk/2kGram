@@ -19,15 +19,13 @@ static QImage LAST_LOADED_PAD;
 namespace AyuAssets {
 
 QString appIcoPath() {
-	const auto &settings = AyuSettings::getInstance();
-	return cWorkingDir()
-		+ u"tdata/AyuGram-"_q
-		+ settings.appIcon()
-		+ u".ico"_q;
+	// 2kGram begin
+	return cWorkingDir() + u"tdata/2kGram.ico"_q;
+	// 2kGram end
 }
 
 void loadAppIco() {
-	const auto &settings = AyuSettings::getInstance();
+	// 2kGram begin
 	const auto iconPath = appIcoPath();
 
 	auto f = QFile(iconPath);
@@ -36,7 +34,8 @@ void loadAppIco() {
 		f.remove();
 	}
 	f.close();
-	QFile::copy(qsl(":/gui/art/ayu/%1/app_icon.ico").arg(settings.appIcon()), iconPath);
+	QFile::copy(qsl(":/gui/art/2kgram_icon256.ico"), iconPath);
+	// 2kGram end
 }
 
 QImage CreateImage(const QString &name, const QSize resultImageSize, const int padding = 0) {
@@ -92,12 +91,28 @@ QImage CreateImage(const QString &name, const QSize resultImageSize, const int p
 }
 
 void loadIcons() {
-	const auto &settings = AyuSettings::getInstance();
-	if (LAST_LOADED_NAME != settings.appIcon()) {
-		LAST_LOADED_NAME = settings.appIcon();
-		LAST_LOADED = CreateImage(settings.appIcon(), Size(256));
-		LAST_LOADED_PAD = CreateImage(settings.appIcon(), Size(256), 12);
+	// 2kGram begin
+	if (LAST_LOADED_NAME != u"2kgram"_q) {
+		LAST_LOADED_NAME = u"2kgram"_q;
+		const auto makeFrom2kGram = [](const QSize resultImageSize, const int padding) {
+			const auto iconSize = resultImageSize.shrunkBy(QMargins(padding, padding, padding, padding));
+			const auto loaded = QImage(qsl(":/gui/art/2kgram_icon256.png"))
+				.scaled(iconSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+			auto res = QImage(
+				resultImageSize * style::DevicePixelRatio(),
+				QImage::Format_ARGB32_Premultiplied);
+			res.setDevicePixelRatio(style::DevicePixelRatio());
+			res.fill(Qt::transparent);
+			if (!loaded.isNull()) {
+				auto p = QPainter(&res);
+				p.drawImage(QRect(padding, padding, iconSize.width(), iconSize.height()), loaded);
+			}
+			return res;
+		};
+		LAST_LOADED = makeFrom2kGram(Size(256), 0);
+		LAST_LOADED_PAD = makeFrom2kGram(Size(256), 12);
 	}
+	// 2kGram end
 }
 
 QImage loadPreview(const QString &name) {

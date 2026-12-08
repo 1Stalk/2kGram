@@ -25,11 +25,13 @@ const PROPERTYKEY pkey_AppUserModel_ID = { { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8,
 const PROPERTYKEY pkey_AppUserModel_StartPinOption = { { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 12 };
 const PROPERTYKEY pkey_AppUserModel_ToastActivator = { { 0x9F4C2855, 0x9F79, 0x4B39, { 0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3 } }, 26 };
 
+// 2kGram begin
 #ifdef OS_WIN_STORE
-const WCHAR AppUserModelIdBase[] = L"AyuGram.AyuGramDesktop.Store";
+const WCHAR AppUserModelIdBase[] = L"2kGram.2kGramDesktop.Store";
 #else // OS_WIN_STORE
-const WCHAR AppUserModelIdBase[] = L"AyuGram.AyuGramDesktop";
+const WCHAR AppUserModelIdBase[] = L"2kGram.2kGramDesktop";
 #endif // OS_WIN_STORE
+// 2kGram end
 
 } // namespace
 
@@ -213,7 +215,9 @@ void CleanupShortcut() {
 		return;
 	}
 
-	QString path = systemShortcutPath() + u"AyuGram.lnk"_q;
+	// 2kGram begin
+	QString path = systemShortcutPath() + u"2kGram.lnk"_q;
+	// 2kGram end
 	std::wstring p = QDir::toNativeSeparators(path).toStdWString();
 
 	DWORD attributes = GetFileAttributes(p.c_str());
@@ -345,8 +349,10 @@ bool checkInstalled(QString path = {}) {
 		}
 	}
 
-	const auto installed = u"AyuGram Desktop/AyuGram.lnk"_q;
-	const auto old = u"AyuGram for Windows/AyuGram.lnk"_q;
+	// 2kGram begin
+	const auto installed = u"2kGram/2kGram.lnk"_q;
+	const auto old = u"2kGram for Windows/2kGram.lnk"_q;
+	// 2kGram end
 	return validateShortcutAt(path + installed)
 		|| validateShortcutAt(path + old);
 }
@@ -357,8 +363,9 @@ bool ValidateShortcut() {
 		return false;
 	}
 
+	// 2kGram begin
 	if (cAlphaVersion()) {
-		path += u"AyuGramAlpha.lnk"_q;
+		path += u"2kGramAlpha.lnk"_q;
 		if (validateShortcutAt(path)) {
 			return true;
 		}
@@ -367,11 +374,12 @@ bool ValidateShortcut() {
 			return true;
 		}
 
-		path += u"AyuGram.lnk"_q;
+		path += u"2kGram.lnk"_q;
 		if (validateShortcutAt(path)) {
 			return true;
 		}
 	}
+	// 2kGram end
 
 	auto shellLink = base::WinRT::TryCreateInstance<IShellLink>(
 		CLSID_ShellLink);

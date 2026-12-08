@@ -44,7 +44,7 @@ UpdateDialog::UpdateDialog(UpdateManager *updateManager, QWidget *parent)
 
 void UpdateDialog::setupUi() {
 	setWindowTitle(QStringLiteral("Обновление 2kGram"));
-	setWindowIcon(Theme::icon(Theme::IconId::AppLogo));
+	setWindowIcon(Theme::appWindowIcon());
 	setMinimumWidth(470);
 	setMaximumWidth(520);
 	setFont(Theme::uiFont(8, false));

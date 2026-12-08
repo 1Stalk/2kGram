@@ -232,6 +232,21 @@ QIcon icon(IconId id, int size) {
 	return QIcon(iconPixmap(id, size));
 }
 
+QIcon appWindowIcon() {
+	static const QIcon cached = []() -> QIcon {
+		QIcon ico(QStringLiteral(":/gui/art/2kgram_icon256.ico"));
+		if (!ico.isNull() && !ico.availableSizes().isEmpty()) {
+			return ico;
+		}
+		QPixmap pm(QStringLiteral(":/gui/art/2kgram_icon256.png"));
+		if (!pm.isNull()) {
+			return QIcon(pm);
+		}
+		return QIcon();
+	}();
+	return cached.isNull() ? icon(IconId::AppLogo, 32) : cached;
+}
+
 IconId statusIconId(OnlineStatus status) {
 	switch (status) {
 	case OnlineStatus::FreeForChat: return IconId::StatusFreeForChat;

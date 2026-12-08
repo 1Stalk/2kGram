@@ -631,7 +631,7 @@ ContactListWindow::ContactListWindow(IShellBackend *backend, QWidget *parent)
 
 void ContactListWindow::setupUi() {
 	setObjectName(QStringLiteral("Gram2kContactListWindow"));
-	setWindowIcon(Theme::icon(Theme::IconId::AppLogo));
+	setWindowIcon(Theme::appWindowIcon());
 	setWindowTitle(_backend ? _backend->selfUinOrHandle() : QStringLiteral("2kGram"));
 	resize(248, 540);
 	setMinimumSize(196, 280);
@@ -951,7 +951,7 @@ void ContactListWindow::revealArchivedGroup() {
 }
 
 void ContactListWindow::refreshThemeIcons() {
-	setWindowIcon(Theme::icon(Theme::IconId::AppLogo));
+	setWindowIcon(Theme::appWindowIcon());
 	if (_btnOnlineOnly) _btnOnlineOnly->setIcon(Theme::icon(Theme::IconId::OnlineFilter));
 	if (_btnGroups) _btnGroups->setIcon(Theme::icon(Theme::IconId::GroupsToggle));
 	if (_btnPrivacyTop) _btnPrivacyTop->setIcon(Theme::icon(Theme::IconId::PrivacyList));

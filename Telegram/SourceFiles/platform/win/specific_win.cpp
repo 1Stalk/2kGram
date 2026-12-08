@@ -327,12 +327,14 @@ void psDoFixPrevious() {
 		WCHAR userDesktopFolder[MAX_PATH], commonDesktopFolder[MAX_PATH];
 		HRESULT userDesktopRes = SHGetFolderPath(0, CSIDL_DESKTOPDIRECTORY, 0, SHGFP_TYPE_CURRENT, userDesktopFolder);
 		HRESULT commonDesktopRes = SHGetFolderPath(0, CSIDL_COMMON_DESKTOPDIRECTORY, 0, SHGFP_TYPE_CURRENT, commonDesktopFolder);
+		// 2kGram begin
 		if (SUCCEEDED(userDesktopRes)) {
-			userDesktopLnk = QString::fromWCharArray(userDesktopFolder) + "\\AyuGram.lnk";
+			userDesktopLnk = QString::fromWCharArray(userDesktopFolder) + "\\2kGram.lnk";
 		}
 		if (SUCCEEDED(commonDesktopRes)) {
-			commonDesktopLnk = QString::fromWCharArray(commonDesktopFolder) + "\\AyuGram.lnk";
+			commonDesktopLnk = QString::fromWCharArray(commonDesktopFolder) + "\\2kGram.lnk";
 		}
+		// 2kGram end
 		QFile userDesktopFile(userDesktopLnk), commonDesktopFile(commonDesktopLnk);
 		if (QFile::exists(userDesktopLnk) && QFile::exists(commonDesktopLnk) && userDesktopLnk != commonDesktopLnk) {
 			QFile::remove(commonDesktopLnk);

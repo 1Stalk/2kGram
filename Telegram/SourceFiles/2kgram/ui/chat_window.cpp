@@ -1393,7 +1393,7 @@ ChatWindow::ChatWindow(IShellBackend *backend, ChatWindowMode mode, QWidget *par
 , _backend(backend)
 , _mode(mode) {
 	setObjectName(QStringLiteral("Gram2kChatWindow"));
-	setWindowIcon(Theme::icon(Theme::IconId::StatusOnline));
+	setWindowIcon(Theme::appWindowIcon());
 	resize(560, 440);
 	setMinimumSize(360, 260);
 	setStyleSheet(QStringLiteral("QWidget#Gram2kChatWindow { background: #F0F0F0; color: #000000; }"));
@@ -1571,13 +1571,13 @@ void ChatWindow::updateWindowTitle() {
 	const QString selfId = _backend->selfUinOrHandle();
 	if (_mode == ChatWindowMode::Tabbed) {
 		setWindowTitle(QStringLiteral("[%1] - Окно сообщений | User ID %1").arg(selfId));
-		setWindowIcon(Theme::icon(Theme::IconId::SendBtn));
+		setWindowIcon(Theme::appWindowIcon());
 	} else if (_activeChat.isValid()) {
 		const auto c = _backend->contact(_activeChat.peerId);
 		const QString title = _backend->chatTitle(_activeChat);
 		const QString handle = c.username.isEmpty() ? QString::number(_activeChat.peerId) : c.username;
 		setWindowTitle(QStringLiteral("%1 [%2] | %3").arg(title, handle, selfId));
-		setWindowIcon(Theme::icon(Theme::statusIconId(c.status)));
+		setWindowIcon(Theme::appWindowIcon());
 	}
 }
 

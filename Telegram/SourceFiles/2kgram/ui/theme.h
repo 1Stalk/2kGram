@@ -123,6 +123,7 @@ void setSkinAssetsDir(const QString &skinDir, const QString &protoDir = QString(
 [[nodiscard]] QFont contactListFont(bool bold = false);
 [[nodiscard]] QPixmap iconPixmap(IconId id, int size = 16);
 [[nodiscard]] QIcon icon(IconId id, int size = 16);
+[[nodiscard]] QIcon appWindowIcon();
 [[nodiscard]] IconId statusIconId(OnlineStatus status);
 [[nodiscard]] QString statusLabelRu(OnlineStatus status);
 [[nodiscard]] QString popupMenuStyleSheet();

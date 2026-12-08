@@ -143,7 +143,7 @@ LoginWindow::LoginWindow(QWidget *parent)
 void LoginWindow::setupUi() {
 	setObjectName(QStringLiteral("Gram2kLoginWindow"));
 	setWindowTitle(QStringLiteral("2kGram — Вход в Telegram"));
-	setWindowIcon(Theme::icon(Theme::IconId::AppLogo));
+	setWindowIcon(Theme::appWindowIcon());
 	setFixedSize(372, 420);
 	setFont(Theme::uiFont(8, false));
 	Theme::forceLightTitleBar(this);

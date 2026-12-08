@@ -18,8 +18,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif // TDESKTOP_ALLOW_CLOSED_ALPHA
 
 // used in Updater.cpp and Setup.iss for Windows
-constexpr auto AppId = "{53F49750-6209-4FBF-9CA8-7A333C87D666}"_cs;
 // 2kGram begin
+constexpr auto AppId = "{7C2B9E41-2A6D-4F8E-9B10-2E6B4752414D}"_cs;
 constexpr auto AppNameOld = "2kGram for Windows"_cs;
 constexpr auto AppName = "2kGram"_cs;
 constexpr auto AppFile = "2kGram"_cs;
