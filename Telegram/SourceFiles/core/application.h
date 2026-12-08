@@ -110,11 +110,11 @@ namespace Webrtc {
 class Environment;
 } // namespace Webrtc
 
-// NostalgyGram begin
-namespace Nostalgy {
+// 2kGram begin
+namespace Gram2k {
 class HostController;
-} // namespace Nostalgy
-// NostalgyGram end
+} // namespace Gram2k
+// 2kGram end
 
 namespace Core {
 
@@ -167,11 +167,11 @@ public:
 	[[nodiscard]] Tray &tray() const {
 		return *_tray;
 	}
-	// NostalgyGram begin
-	[[nodiscard]] Nostalgy::HostController *nostalgy() const {
-		return _nostalgy.get();
+	// 2kGram begin
+	[[nodiscard]] Gram2k::HostController *gram2k() const {
+		return _gram2k.get();
 	}
-	// NostalgyGram end
+	// 2kGram end
 	[[nodiscard]] base::BatterySaving &batterySaving() const {
 		return *_batterySaving;
 	}
@@ -474,9 +474,9 @@ private:
 	base::weak_qptr<Ui::BoxContent> _webProxyFallbackBox;
 
 	const std::unique_ptr<Tray> _tray;
-	// NostalgyGram begin
-	std::unique_ptr<Nostalgy::HostController> _nostalgy;
-	// NostalgyGram end
+	// 2kGram begin
+	std::unique_ptr<Gram2k::HostController> _gram2k;
+	// 2kGram end
 
 	std::unique_ptr<Media::Player::FloatController> _floatPlayers;
 	rpl::lifetime _floatPlayerDelegateLifetime;

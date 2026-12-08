@@ -262,9 +262,9 @@ if (NOT DESKTOP_APP_DISABLE_SWIFT6)
 endif()
 
 target_precompile_headers(Telegram PRIVATE $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:${src_loc}/stdafx.h>)
-# NostalgyGram begin
-include(nostalgy.cmake)
-# NostalgyGram end
+# 2kGram begin
+include(2kgram.cmake)
+# 2kGram end
 nice_target_sources(Telegram ${src_loc}
 PRIVATE
     ${style_files}
@@ -2574,7 +2574,7 @@ else()
         set(bundle_identifier "one.ayugram.AyuGramDesktop")
     endif()
     set(bundle_entitlements "Telegram.entitlements")
-    set(output_name "NostalgyGram")
+    set(output_name "2kGram")
 endif()
 
 if (CMAKE_GENERATOR STREQUAL Xcode)

@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/notifications_manager.h"
 
-// NostalgyGram begin
-#include "nostalgy/bridge/host_controller.h"
-// NostalgyGram end
+// 2kGram begin
+#include "2kgram/bridge/host_controller.h"
+// 2kGram end
 
 #include "base/options.h"
 #include "base/platform/base_platform_info.h"
@@ -1358,12 +1358,12 @@ Window::SessionController *Manager::openNotificationMessage(
 		}
 		return window;
 	}
-	// NostalgyGram begin
-	if (const auto ng = Core::App().nostalgy(); ng && ng->shouldHideMainWindow()) {
-		ng->openChat(history, messageId);
+	// 2kGram begin
+	if (const auto g2k = Core::App().gram2k(); g2k && g2k->shouldHideMainWindow()) {
+		g2k->openChat(history, messageId);
 		return nullptr;
 	}
-	// NostalgyGram end
+	// 2kGram end
 	const auto item = history->owner().message(history->peer, messageId);
 	const auto openExactlyMessage = !history->peer->isBroadcast()
 		&& item

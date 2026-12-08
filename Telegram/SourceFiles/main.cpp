@@ -7,18 +7,18 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/launcher.h"
 
-// NostalgyGram begin
+// 2kGram begin
 #ifdef _WIN32
 #include <cstdlib>
 #endif
-// NostalgyGram end
+// 2kGram end
 
 extern "C" {
 #include <openssl/crypto.h>
 } // extern "C"
 
 int main(int argc, char *argv[]) {
-	// NostalgyGram begin
+	// 2kGram begin
 #ifdef _WIN32
 	// Force classic Windows Light Mode (QIP 2005 chrome & controls) even on Windows 11 Dark Mode.
 	const char *existingQpa = std::getenv("QT_QPA_PLATFORM");
@@ -26,7 +26,7 @@ int main(int argc, char *argv[]) {
 		_putenv_s("QT_QPA_PLATFORM", "windows:darkmode=0");
 	}
 #endif
-	// NostalgyGram end
+	// 2kGram end
 	// OpenSSL's own atexit handler runs OPENSSL_cleanup() on the main thread
 	// and frees the library globals while detached background tasks can still
 	// be inside OpenSSL, so an ordinary quit can fault on a worker thread.

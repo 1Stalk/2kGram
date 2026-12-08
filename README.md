@@ -1,8 +1,7 @@
-<h1 align="center">NostalgyGram <sup>beta</sup></h1>
+<h1 align="center">2kGram<sup>beta</sup></h1>
 
 <p align="center">
-  <!-- TODO: Заменить заглушку на готовый баннер .github/banner.png -->
-  <img src=".github/banner.png" alt="NostalgyGram Banner" width="820">
+  <img src=".github/banner.png" alt="2kGram Banner" width="820">
 </p>
 
 <p align="center">
@@ -20,7 +19,7 @@
 
 ### Windows
 
-Скачайте готовый архив со вкладки [Releases](https://github.com/NostalgyGram/NostalgyGramDesktop/releases), распакуйте в любую папку и запустите `NostalgyGram.exe`.
+Скачайте готовый архив со вкладки [Releases](https://github.com/1Stalk/2kGram/releases), распакуйте в любую папку и запустите `2kGram.exe`.
 
 > [!TIP]
 > Если возникают проблемы с подключением, рекомендуем использовать [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) от Flowseal.
@@ -36,7 +35,7 @@ configure.bat x64 qt6 -D TDESKTOP_API_ID=<API_ID> -D TDESKTOP_API_HASH=<API_HASH
 cmake --build ..\out --config Release --target Telegram -- /m
 ```
 
-Готовый файл: `out\Release\NostalgyGram.exe`.
+Готовый файл: `out\Release\2kGram.exe`.
 
 ## Credits
 
@@ -49,6 +48,6 @@ cmake --build ..\out --config Release --target Telegram -- /m
 <details>
 <summary><sub>Отказ от ответственности</sub></summary>
 
-<sub>NostalgyGramDesktop — независимый некоммерческий open-source проект. Проект никак не связан с ICQ, QIP (РБК / ООО «Русские Интернет Решения»), Telegram и другими правообладателями; все упомянутые товарные знаки и названия принадлежат их законным владельцам. Защищённые авторским правом смайлы и звуки не включены в репозиторий и релизы проекта.</sub>
+<sub>2kGram — независимый некоммерческий open-source проект. Проект никак не связан с ICQ, QIP (РБК / ООО «Русские Интернет Решения»), Telegram и другими правообладателями; все упомянутые товарные знаки и названия принадлежат их законным владельцам. Защищённые авторским правом смайлы и звуки не включены в репозиторий и релизы проекта.</sub>
 
 </details>

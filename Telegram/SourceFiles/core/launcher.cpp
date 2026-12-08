@@ -340,9 +340,9 @@ void Launcher::init() {
 	prepareSettings();
 	initQtMessageLogging();
 
-	// NostalgyGram begin
-	QApplication::setApplicationName(u"NostalgyGramDesktop"_q);
-	// NostalgyGram end
+	// 2kGram begin
+	QApplication::setApplicationName(u"2kGram"_q);
+	// 2kGram end
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 	// fallback session management is useless for tdesktop since it doesn't have

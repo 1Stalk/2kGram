@@ -6,7 +6,7 @@ on:
       - dev
       - main
     paths:
-      - 'Telegram/SourceFiles/nostalgy/model/version.h'
+      - 'Telegram/SourceFiles/2kgram/model/version.h'
   workflow_dispatch:
 
 permissions:
@@ -24,9 +24,9 @@ jobs:
       - name: Extract version from version.h
         id: ver
         run: |
-          VERSION=$(grep -oP 'kAppVersion\s*=\s*"\K[^"]+' Telegram/SourceFiles/nostalgy/model/version.h)
+          VERSION=$(grep -oP 'kAppVersion\s*=\s*"\K[^"]+' Telegram/SourceFiles/2kgram/model/version.h)
           if [ -z "$VERSION" ]; then
-            echo "::error::Failed to parse kAppVersion from Telegram/SourceFiles/nostalgy/model/version.h"
+            echo "::error::Failed to parse kAppVersion from Telegram/SourceFiles/2kgram/model/version.h"
             exit 1
           fi
           TAG="v${VERSION}"
@@ -55,16 +55,16 @@ jobs:
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
           TAG="${{ steps.ver.outputs.tag }}"
-          ZIP_NAME="NostalgyGram-win64-${TAG}.zip"
+          ZIP_NAME="2kGram-win64-${TAG}.zip"
 
           cat <<EOF > release_notes.md
           ### Установка (Windows x64)
-          1. Скачайте \`${ZIP_NAME}\` и распакуйте \`NostalgyGram.exe\`.
-          2. Запустите \`NostalgyGram.exe\` — при первом запуске можно в 1 клик скачать и применить скин QIP 2005, анимированные смайлы Kolobok и звуки QIP 2010.
+          1. Скачайте \`${ZIP_NAME}\` и распакуйте \`2kGram.exe\`.
+          2. Запустите \`2kGram.exe\` — при первом запуске можно в 1 клик скачать и применить скин QIP 2005, анимированные смайлы Kolobok и звуки QIP 2010.
           3. Для работы через \`tg-ws-proxy\` поддерживаются ссылки \`tg://proxy?...\` в один клик.
 
           ### Контрольная сумма (для автообновления)
-          <!-- Замените на строку SHA256 из вывода nostalgy/scripts/build-release.ps1 перед публикацией -->
+          <!-- Замените на строку SHA256 из вывода 2kgram/scripts/build-release.ps1 перед публикацией -->
           SHA256: <REPLACE_WITH_SHA256>
           EOF
 
@@ -82,5 +82,5 @@ jobs:
             echo "- **Expected asset:** \`${ZIP_NAME}\`"
             echo "- **Link:** ${URL}"
             echo ""
-            echo "Run \`.\nostalgy\scripts\build-release.ps1\` locally, upload \`${ZIP_NAME}\`, paste the \`SHA256\` line, and click **Publish release**."
+            echo "Run \`.\2kgram\scripts\build-release.ps1\` locally, upload \`${ZIP_NAME}\`, paste the \`SHA256\` line, and click **Publish release**."
           } >> "$GITHUB_STEP_SUMMARY"

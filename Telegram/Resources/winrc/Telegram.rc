@@ -36,9 +36,9 @@ LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
 
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
-// NostalgyGram begin
-IDI_ICON1               ICON                    "..\\art\\nostalgy_icon256.ico"
-// NostalgyGram end
+// 2kGram begin
+IDI_ICON1               ICON                    "..\\art\\2kgram_icon256.ico"
+// 2kGram end
 
 /////////////////////////////////////////////////////////////////////////////
 //
@@ -62,11 +62,11 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "NostalgyGram"
-            VALUE "FileDescription", "NostalgyGram Desktop"
+            VALUE "CompanyName", "2kGram"
+            VALUE "FileDescription", "2kGram"
             VALUE "FileVersion", "0.1.1.0"
             VALUE "LegalCopyright", "Copyright (C) 2014-2026"
-            VALUE "ProductName", "NostalgyGram Desktop"
+            VALUE "ProductName", "2kGram"
             VALUE "ProductVersion", "0.1.1.0"
         END
     END

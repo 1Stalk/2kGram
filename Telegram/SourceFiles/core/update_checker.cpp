@@ -2369,9 +2369,9 @@ void UpdateApplication() {
 			} else if (KSandbox::isSnap()) {
 				return "https://snapcraft.io/telegram-desktop";
 			}
-			// NostalgyGram begin
-			return "https://github.com/NostalgyGram/NostalgyGramDesktop/releases";
-			// NostalgyGram end
+			// 2kGram begin
+			return "https://github.com/1Stalk/2kGram/releases";
+			// 2kGram end
 #endif // OS_WIN_STORE || OS_MAC_STORE
 		}();
 		UrlClickHandler::Open(url);

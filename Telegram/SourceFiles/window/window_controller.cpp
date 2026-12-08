@@ -42,9 +42,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_state.h"
 #include "data/data_story.h"
 
-// NostalgyGram begin
-#include "nostalgy/bridge/host_controller.h"
-// NostalgyGram end
+// 2kGram begin
+#include "2kgram/bridge/host_controller.h"
+// 2kGram end
 
 
 namespace Window {
@@ -186,13 +186,13 @@ void Controller::showAccount(
 			: nullptr;
 		_sessionControllerValue = _sessionController.get();
 
-		// NostalgyGram begin
+		// 2kGram begin
 		if (isPrimary()) {
-			if (const auto ng = Core::App().nostalgy()) {
-				ng->setSession(session);
+			if (const auto g2k = Core::App().gram2k()) {
+				g2k->setSession(session);
 			}
 		}
-		// NostalgyGram end
+		// 2kGram end
 
 		auto oldContentCache = _widget.grabForSlideAnimation();
 		_widget.updateWindowIcon();
@@ -508,14 +508,14 @@ void Controller::sideBarChanged() {
 }
 
 void Controller::activate() {
-	// NostalgyGram begin
+	// 2kGram begin
 	if (isPrimary()) {
-		if (const auto ng = Core::App().nostalgy(); ng && ng->shouldHideMainWindow()) {
-			ng->activate();
+		if (const auto g2k = Core::App().gram2k(); g2k && g2k->shouldHideMainWindow()) {
+			g2k->activate();
 			return;
 		}
 	}
-	// NostalgyGram end
+	// 2kGram end
 	_widget.activate();
 }
 

@@ -1,8 +1,7 @@
-<h1 align="center">NostalgyGram <sup>beta</sup></h1>
+<h1 align="center">2kGram<sup>beta</sup></h1>
 
 <p align="center">
-  <!-- TODO: Replace placeholder with final banner .github/banner.png -->
-  <img src=".github/banner.png" alt="NostalgyGram Banner" width="820">
+  <img src=".github/banner.png" alt="2kGram Banner" width="820">
 </p>
 
 <p align="center">
@@ -20,7 +19,7 @@
 
 ### Windows
 
-Download the latest archive from the [Releases](https://github.com/NostalgyGram/NostalgyGramDesktop/releases) tab, extract it to any folder, and run `NostalgyGram.exe`.
+Download the latest archive from the [Releases](https://github.com/1Stalk/2kGram/releases) tab, extract it to any folder, and run `2kGram.exe`.
 
 > [!TIP]
 > If you experience connection issues, we recommend using [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) by Flowseal.
@@ -36,7 +35,7 @@ configure.bat x64 qt6 -D TDESKTOP_API_ID=<API_ID> -D TDESKTOP_API_HASH=<API_HASH
 cmake --build ..\out --config Release --target Telegram -- /m
 ```
 
-Output binary: `out\Release\NostalgyGram.exe`.
+Output binary: `out\Release\2kGram.exe`.
 
 ## Credits
 
@@ -49,6 +48,6 @@ Output binary: `out\Release\NostalgyGram.exe`.
 <details>
 <summary><sub>Disclaimer</sub></summary>
 
-<sub>NostalgyGramDesktop is an independent, non-commercial open-source project. It is in no way affiliated with, endorsed by, or connected to ICQ, QIP (RBC / Russian Internet Solutions LLC), Telegram, or any other trademark holders. Copyrighted smiley and sound packs are not bundled in the repository or binary releases.</sub>
+<sub>2kGram is an independent, non-commercial open-source project. It is in no way affiliated with, endorsed by, or connected to ICQ, QIP (RBC / Russian Internet Solutions LLC), Telegram, or any other trademark holders. Copyrighted smiley and sound packs are not bundled in the repository or binary releases.</sub>
 
 </details>

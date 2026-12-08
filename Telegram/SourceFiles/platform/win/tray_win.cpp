@@ -34,9 +34,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ui/ayu_logo.h"
 #include "styles/style_ayu_icons.h"
 
-// NostalgyGram begin
-#include "nostalgy/bridge/host_controller.h"
-// NostalgyGram end
+// 2kGram begin
+#include "2kgram/bridge/host_controller.h"
+// 2kGram end
 
 
 namespace Platform {
@@ -219,11 +219,11 @@ void Tray::createIcon() {
 			const auto position = QHighDpi::fromNativePixels(
 				globalNativePosition,
 				screen ? screen->screen() : nullptr);
-			// NostalgyGram begin
-			if (const auto ng = Core::App().nostalgy(); ng && ng->showTrayContextMenu(position)) {
+			// 2kGram begin
+			if (const auto g2k = Core::App().gram2k(); g2k && g2k->showTrayContextMenu(position)) {
 				return;
 			}
-			// NostalgyGram end
+			// 2kGram end
 			InvokeQueued(_menu.get(), [=] {
 				_menu->popup(position);
 			});

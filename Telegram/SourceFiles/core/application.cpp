@@ -113,9 +113,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/features/streamer_mode/streamer_mode.h"
 
-// NostalgyGram begin
-#include "nostalgy/bridge/host_controller.h"
-// NostalgyGram end
+// 2kGram begin
+#include "2kgram/bridge/host_controller.h"
+// 2kGram end
 
 
 namespace Core {
@@ -277,9 +277,9 @@ Application::~Application() {
 	setLastActiveWindow(nullptr);
 	_windowInSettings = _lastActivePrimaryWindow = nullptr;
 	_closingAsyncWindows.clear();
-	// NostalgyGram begin
-	_nostalgy = nullptr;
-	// NostalgyGram end
+	// 2kGram begin
+	_gram2k = nullptr;
+	// 2kGram end
 	_windows.clear();
 	_mediaView = nullptr;
 	_notifications->clearAllFast();
@@ -490,11 +490,11 @@ void Application::run() {
 
 	_savedWindows->startRestore();
 
-	// NostalgyGram begin
-	_nostalgy = std::make_unique<Nostalgy::HostController>();
-	_nostalgy->start();
+	// 2kGram begin
+	_gram2k = std::make_unique<Gram2k::HostController>();
+	_gram2k->start();
 	checkStartUrls();
-	// NostalgyGram end
+	// 2kGram end
 
 	Test::Fire(u"launch_finished"_q);
 	Test::Start();
@@ -675,12 +675,12 @@ void Application::createTray() {
 
 	_tray->hideToTrayRequests(
 	) | rpl::on_next([=] {
-		// NostalgyGram begin
-		if (_nostalgy && _nostalgy->shouldHideMainWindow()) {
-			_nostalgy->hideToTray();
+		// 2kGram begin
+		if (_gram2k && _gram2k->shouldHideMainWindow()) {
+			_gram2k->hideToTray();
 			return;
 		}
-		// NostalgyGram end
+		// 2kGram end
 		enumerateWindows([&](WindowRaw w) {
 			w->widget()->minimizeToTray();
 		});
@@ -688,12 +688,12 @@ void Application::createTray() {
 }
 
 void Application::activate() {
-	// NostalgyGram begin
-	if (_nostalgy && _nostalgy->shouldHideMainWindow()) {
-		_nostalgy->activate();
+	// 2kGram begin
+	if (_gram2k && _gram2k->shouldHideMainWindow()) {
+		_gram2k->activate();
 		return;
 	}
-	// NostalgyGram end
+	// 2kGram end
 	for (const auto &window : _windowStack) {
 		if (window == _lastActiveWindow) {
 			break;
@@ -736,11 +736,11 @@ void Application::clearEmojiSourceImages() {
 }
 
 bool Application::isActiveForTrayMenu() const {
-	// NostalgyGram begin
-	if (_nostalgy && _nostalgy->shouldHideMainWindow()) {
-		return _nostalgy->isActiveForTrayMenu();
+	// 2kGram begin
+	if (_gram2k && _gram2k->shouldHideMainWindow()) {
+		return _gram2k->isActiveForTrayMenu();
 	}
-	// NostalgyGram end
+	// 2kGram end
 	return ranges::any_of(ranges::views::values(_windows), [=](
 			const std::unique_ptr<Window::Controller> &controller) {
 		return controller->widget()->isActiveForTrayMenu();
@@ -1285,11 +1285,11 @@ void Application::checkStartUrls() {
 
 bool Application::openLocalUrl(const QString &url, QVariant context) {
 	const auto urlTrimmed = url.trimmed();
-	// NostalgyGram begin
-	if (_nostalgy && _nostalgy->handleLocalUrl(urlTrimmed)) {
+	// 2kGram begin
+	if (_gram2k && _gram2k->handleLocalUrl(urlTrimmed)) {
 		return true;
 	}
-	// NostalgyGram end
+	// 2kGram end
 	const auto protocol = u"tg://"_q;
 	if (urlTrimmed.startsWith(protocol, Qt::CaseInsensitive)
 		&& !passcodeLocked()) {
@@ -1493,10 +1493,10 @@ bool Application::savingPositionFor(
 bool Application::hasActiveWindow(not_null<Main::Session*> session) const {
 	if (Quitting() || !_lastActiveWindow) {
 		return false;
-	// NostalgyGram begin
-	} else if (_nostalgy && _nostalgy->hasActiveWindow()) {
+	// 2kGram begin
+	} else if (_gram2k && _gram2k->hasActiveWindow()) {
 		return true;
-	// NostalgyGram end
+	// 2kGram end
 	} else if (_calls->hasActivePanel(session)) {
 		return true;
 	} else if (_iv->hasActiveWindow(session)) {
@@ -2088,13 +2088,13 @@ void Application::RegisterUrlScheme() {
 		? u"-workdir \"%1\""_q.arg(cWorkingDir())
 		: QString();
 
-	// NostalgyGram begin
+	// 2kGram begin
 	base::Platform::RegisterUrlScheme(base::Platform::UrlSchemeDescriptor{
 		.executable = Platform::ExecutablePathForShortcuts(),
 		.arguments = arguments,
 		.protocol = u"tg"_q,
 		.protocolName = u"Telegram Link"_q,
-		.shortAppName = u"NostalgyGram"_q,
+		.shortAppName = u"2kGram"_q,
 		.longAppName = QCoreApplication::applicationName(),
 		.displayAppName = AppName.utf16(),
 		.displayAppDescription = AppName.utf16(),
@@ -2105,12 +2105,12 @@ void Application::RegisterUrlScheme() {
 		.arguments = arguments,
 		.protocol = u"tonsite"_q,
 		.protocolName = u"TonSite Link"_q,
-		.shortAppName = u"NostalgyGram"_q,
+		.shortAppName = u"2kGram"_q,
 		.longAppName = QCoreApplication::applicationName(),
 		.displayAppName = AppName.utf16(),
 		.displayAppDescription = AppName.utf16(),
 	});
-	// NostalgyGram end
+	// 2kGram end
 }
 
 bool IsAppLaunched() {
