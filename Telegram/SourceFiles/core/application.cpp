@@ -2095,21 +2095,21 @@ void Application::RegisterUrlScheme() {
 		.protocolName = u"Telegram Link"_q,
 		.shortAppName = u"NostalgyGram"_q,
 		.longAppName = QCoreApplication::applicationName(),
-		.displayAppName = u"NostalgyGramDesktop"_q,
-		.displayAppDescription = u"NostalgyGramDesktop"_q,
+		.displayAppName = AppName.utf16(),
+		.displayAppDescription = AppName.utf16(),
 	});
-	// NostalgyGram end
 
 	base::Platform::RegisterUrlScheme(base::Platform::UrlSchemeDescriptor{
 		.executable = Platform::ExecutablePathForShortcuts(),
 		.arguments = arguments,
 		.protocol = u"tonsite"_q,
 		.protocolName = u"TonSite Link"_q,
-		.shortAppName = u"tdesktop"_q,
+		.shortAppName = u"NostalgyGram"_q,
 		.longAppName = QCoreApplication::applicationName(),
 		.displayAppName = AppName.utf16(),
 		.displayAppDescription = AppName.utf16(),
 	});
+	// NostalgyGram end
 }
 
 bool IsAppLaunched() {
