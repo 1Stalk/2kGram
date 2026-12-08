@@ -55,7 +55,7 @@ public:
 	void registerResources(QTextDocument *doc, const QSet<QString> &usedIds) const;
 
 	// Renders plain message text to HTML replacing Kolobok codes (and optionally Unicode emoji)
-	// with <img src='2kgram-smiley://<id>'/> tags. Preserves http(s)/tg links intact.
+	// with <img src='gram2k-smiley://<id>'/> tags. Preserves http(s)/tg links intact.
 	[[nodiscard]] QString renderTextHtml(
 		const QString &plainText,
 		bool renderUnicodeAsKolobok,

@@ -108,7 +108,7 @@ QString renderMessageHtml(
 	if (msg.attachmentKind != AttachmentKind::None) {
 		QString kindTag;
 		QString bg = QStringLiteral("#EEF4FC");
-		QString linkHref = QStringLiteral("2kgram://media/%1").arg(msg.id);
+		QString linkHref = QStringLiteral("gram2k://media/%1").arg(msg.id);
 		QString linkColor = QStringLiteral("#004080");
 		switch (msg.attachmentKind) {
 		case AttachmentKind::Photo:
@@ -130,7 +130,7 @@ QString renderMessageHtml(
 			bg = msg.isVoicePlaying
 				? QStringLiteral("#E2F5DE")
 				: QStringLiteral("#F0F8EE");
-			linkHref = QStringLiteral("2kgram://voice/%1").arg(msg.id);
+			linkHref = QStringLiteral("gram2k://voice/%1").arg(msg.id);
 			linkColor = QStringLiteral("#005A20");
 			break;
 		case AttachmentKind::Sticker:
@@ -162,7 +162,7 @@ QString renderMessageHtml(
 				thumbToShow = thumbToShow.scaled(displaySz, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 			}
 
-			const QString thumbUri = QStringLiteral("2kgram-thumb://%1").arg(msg.id);
+			const QString thumbUri = QStringLiteral("gram2k-thumb://%1").arg(msg.id);
 			doc->addResource(QTextDocument::ImageResource, QUrl(thumbUri), thumbToShow);
 			thumbBlock = QStringLiteral(
 				"<div style='margin-bottom:2px;'>"
@@ -249,7 +249,7 @@ bool updateVoiceLabelInPlace(
 		bool playing,
 		const QString &progressText) {
 	if (!doc || msgId == 0) return false;
-	const QString targetHref = QStringLiteral("2kgram://voice/%1").arg(msgId);
+	const QString targetHref = QStringLiteral("gram2k://voice/%1").arg(msgId);
 	for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
 		bool found = false;
 		for (auto it = block.begin(); !it.atEnd(); ++it) {
@@ -284,7 +284,7 @@ bool updateVoiceLabelInPlace(
 
 void handleAnchorClick(const QUrl &url, IShellBackend *backend, const ChatKey &chat) {
 	if (!backend) return;
-	if (url.scheme() == QStringLiteral("2kgram")) {
+	if (url.scheme() == QStringLiteral("gram2k")) {
 		const QString host = url.host();
 		const QString idStr = url.path().mid(1);
 		bool ok = false;

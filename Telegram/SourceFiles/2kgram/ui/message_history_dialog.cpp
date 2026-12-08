@@ -484,8 +484,8 @@ void MessageHistoryDialog::showHistoryContextMenu(const QPoint &pos) {
 	const bool hasSel = cur.hasSelection() && !cur.selectedText().trimmed().isEmpty();
 	const QString anchorHref = _historyView->anchorAt(pos);
 	MessageKey clickMsgId = 0;
-	if (anchorHref.startsWith(QStringLiteral("2kgram://media/"))
-		|| anchorHref.startsWith(QStringLiteral("2kgram://voice/"))) {
+	if (anchorHref.startsWith(QStringLiteral("gram2k://media/"))
+		|| anchorHref.startsWith(QStringLiteral("gram2k://voice/"))) {
 		bool ok = false;
 		const MessageKey parsed = QUrl(anchorHref).path().mid(1).toLongLong(&ok);
 		if (ok && parsed != 0) clickMsgId = parsed;

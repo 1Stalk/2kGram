@@ -36,7 +36,7 @@ bool updateVoiceLabelInPlace(
 	bool playing,
 	const QString &progressText);
 
-// Handles 2kgram://media/<id>, 2kgram://voice/<id>, and external http(s)/tg links.
+// Handles gram2k://media/<id>, gram2k://voice/<id>, and external http(s)/tg links.
 void handleAnchorClick(const QUrl &url, IShellBackend *backend, const ChatKey &chat);
 
 } // namespace MessageRenderer

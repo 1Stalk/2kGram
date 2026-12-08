@@ -107,7 +107,7 @@ bool matchTokenAt(const QString &text, int pos, const QString &pat) {
 	if (QStringView(text).mid(pos, pat.size()) != QStringView(pat)) {
 		return false;
 	}
-	// Guard against breaking Windows paths ("C:\...") or URL schemes ("2kgram://", "mailto:...").
+	// Guard against breaking Windows paths ("C:\...") or URL schemes ("gram2k://", "mailto:...").
 	if (pat == QStringLiteral(":/") || pat == QStringLiteral(":\\")) {
 		if (pos > 0 && text[pos - 1].isLetterOrNumber()) {
 			return false;
@@ -136,7 +136,7 @@ SmileyManager::SmileyManager(QObject *parent)
 }
 
 QString SmileyManager::resourceUri(const QString &id) {
-	return QStringLiteral("2kgram-smiley://%1").arg(id);
+	return QStringLiteral("gram2k-smiley://%1").arg(id);
 }
 
 QStringList SmileyManager::builtinFallbackCodes() {

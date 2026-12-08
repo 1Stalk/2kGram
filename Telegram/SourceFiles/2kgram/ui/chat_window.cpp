@@ -64,7 +64,7 @@ void QipGradientTextBrowser::paintEvent(QPaintEvent *event) {
 void QipGradientTextBrowser::mousePressEvent(QMouseEvent *event) {
 	if (event->button() == Qt::LeftButton) {
 		const QString href = anchorAt(event->pos());
-		if (href.startsWith(QStringLiteral("2kgram://"))) {
+		if (href.startsWith(QStringLiteral("gram2k://"))) {
 			_pressedActionHref = href;
 			event->accept();
 			return;
@@ -1009,8 +1009,8 @@ void ChatPaneWidget::showHistoryContextMenu(const QPoint &pos) {
 	const QString anchorHref = _historyView->anchorAt(pos);
 
 	MessageKey mediaMsgId = 0;
-	if (anchorHref.startsWith(QStringLiteral("2kgram://media/"))
-		|| anchorHref.startsWith(QStringLiteral("2kgram://voice/"))) {
+	if (anchorHref.startsWith(QStringLiteral("gram2k://media/"))
+		|| anchorHref.startsWith(QStringLiteral("gram2k://voice/"))) {
 		const QUrl u(anchorHref);
 		bool ok = false;
 		const MessageKey parsed = u.path().mid(1).toLongLong(&ok);
