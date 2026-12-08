@@ -50,7 +50,7 @@ PackSetupDialog::PackSetupDialog(PackManager *packManager, SoundManager *soundMa
 }
 
 void PackSetupDialog::setupUi() {
-	setWindowTitle(QStringLiteral("Первоначальная настройка NostalgyGram — Смайлы и звуки"));
+	setWindowTitle(QStringLiteral("Первоначальная настройка NostalgyGram — Скин, смайлы и звуки"));
 	setWindowIcon(Theme::icon(Theme::IconId::Smiley));
 	setMinimumWidth(460);
 	setMaximumWidth(460);
@@ -82,7 +82,7 @@ void PackSetupDialog::setupUi() {
 
 	auto *desc = new QLabel(
 		QStringLiteral(
-			"<b>Классические анимированные смайлы Kolobok и звуки QIP 2010</b><br/>"
+			"<b>Классический скин QIP 2005, анимированные смайлы Kolobok и звуки QIP 2010</b><br/>"
 			"Эти файлы не вшиты в клиент из-за авторских прав, но вы можете скачать и "
 			"применить готовые внешние паки одной кнопкой или подключить собственный архив .zip."),
 		this);
@@ -105,7 +105,7 @@ void PackSetupDialog::setupUi() {
 	boxLay->addWidget(_statusBanner);
 
 	_btnDownload = new QipActionButton(
-		QStringLiteral("Скачать и применить пак (Колобки + звуки QIP 2010)"),
+		QStringLiteral("Скачать и применить пак (Скин QIP 2005 + Колобки + звуки)"),
 		box);
 	_btnDownload->setFixedHeight(28);
 	_btnDownload->setIcon(Theme::icon(Theme::IconId::Smiley));
@@ -208,13 +208,20 @@ void PackSetupDialog::setBusyUi(bool busy) {
 void PackSetupDialog::refreshStatusLabel() {
 	if (!_packManager || !_statusBanner) return;
 	const auto st = _packManager->status();
+	const QString skLine = st.skinInstalled
+		? QStringLiteral("<b style='color:#1B5E20;'>%1</b>").arg(st.skinName.toHtmlEscaped())
+		: QStringLiteral("<span style='color:#777777;'>не установлен</span>");
 	const QString smLine = st.smiliesInstalled
 		? QStringLiteral("<b style='color:#1B5E20;'>%1</b>").arg(st.smiliesName.toHtmlEscaped())
 		: QStringLiteral("<span style='color:#777777;'>не установлен</span>");
 	const QString snLine = st.soundsInstalled
 		? QStringLiteral("<b style='color:#1B5E20;'>%1</b>").arg(st.soundsName.toHtmlEscaped())
 		: QStringLiteral("<span style='color:#777777;'>не установлен</span>");
-	_statusBanner->setText(QStringLiteral("Смайлы: %1 &nbsp;|&nbsp; Звуки: %2").arg(smLine, snLine));
+	_statusBanner->setText(
+		QStringLiteral("Скин: %1<br/>Смайлы: %2 &nbsp;|&nbsp; Звуки: %3").arg(skLine, smLine, snLine));
+	setWindowIcon(Theme::icon(Theme::IconId::Smiley));
+	if (_btnDownload) _btnDownload->setIcon(Theme::icon(Theme::IconId::Smiley));
+	if (_btnLocalZip) _btnLocalZip->setIcon(Theme::icon(Theme::IconId::SaveChat));
 	if (_soundStyleBox) {
 		const bool showChoice = st.soundsInstalled
 			&& (_soundManager ? (_soundManager->hasIncomingUhOh() || _soundManager->hasIncomingQip()) : true);
@@ -228,7 +235,7 @@ void PackSetupDialog::refreshStatusLabel() {
 		}
 	}
 	adjustSize();
-	if (st.smiliesInstalled && st.soundsInstalled && !_packManager->isBusy()) {
+	if (st.skinInstalled && st.smiliesInstalled && st.soundsInstalled && !_packManager->isBusy()) {
 		_btnClose->setText(QStringLiteral("Готово"));
 	}
 }

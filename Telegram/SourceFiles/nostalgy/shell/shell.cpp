@@ -14,6 +14,8 @@
 #include "nostalgy/ui/peer_info_dialog.h"
 #include "nostalgy/ui/popup_toast.h"
 #include "nostalgy/ui/preferences_dialog.h"
+#include "nostalgy/ui/proxy_confirm_dialog.h"
+#include "nostalgy/ui/theme.h"
 #include "nostalgy/ui/update_dialog.h"
 
 #include <QtCore/QDateTime>
@@ -150,6 +152,9 @@ Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *paren
 			}
 			maybePromptFirstRunPackSetup();
 			QTimer::singleShot(4000, this, &Shell::maybeAutoCheckUpdates);
+		});
+		connect(_backend, &IShellBackend::proxyLinkRequested, this, [this](const QString &urlStr) {
+			handleProxyLink(urlStr);
 		});
 	}
 }
@@ -362,6 +367,15 @@ void Shell::reloadInstalledPacks() {
 	}
 	if (_soundManager) {
 		_soundManager->loadFromDirectory(_packManager->soundsDir());
+	}
+	const QString customSkin = _settings.skinPath.trimmed();
+	if (!customSkin.isEmpty() && QDir(customSkin).exists()) {
+		Theme::setSkinAssetsDir(customSkin);
+	} else if (_packManager->status().skinInstalled) {
+		Theme::setSkinAssetsDir(_packManager->skinDir());
+	}
+	if (_contactList) {
+		_contactList->refreshThemeIcons();
 	}
 }
 
@@ -638,7 +652,7 @@ void Shell::maybePromptFirstRunPackSetup() {
 	const auto st = _packManager->status();
 	_settings.packSetupPrompted = true;
 	saveSettings();
-	if (!st.smiliesInstalled || !st.soundsInstalled) {
+	if (!st.skinInstalled || !st.smiliesInstalled || !st.soundsInstalled) {
 		showPackSetup();
 	}
 }
@@ -685,6 +699,34 @@ void Shell::maybeAutoCheckUpdates() {
 	_settings.lastUpdateCheckEpoch = now;
 	saveSettings();
 	_updateManager->checkForUpdates(false);
+}
+
+bool Shell::handleProxyLink(const QString &urlStr) {
+	const auto parsed = ProxyConfirmDialog::parseProxyUrl(urlStr);
+	if (!parsed.has_value()) {
+		return false;
+	}
+	promptApplyProxy(*parsed);
+	return true;
+}
+
+void Shell::promptApplyProxy(const ProxyServerItem &item) {
+	QWidget *parentWidget = (_contactList && _contactList->isVisible()) ? static_cast<QWidget*>(_contactList.get()) : nullptr;
+	auto *dlg = new ProxyConfirmDialog(item, parentWidget);
+	dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+	connect(dlg, &QDialog::accepted, this, [this, item] {
+		if (_backend) {
+			_backend->addOrSelectProxy(item);
+		}
+		showPopup(
+			ChatKey{},
+			QStringLiteral("Прокси подключён"),
+			QStringLiteral("Подключён прокси %1:%2").arg(item.host).arg(item.port),
+			true);
+	});
+	dlg->show();
+	dlg->raise();
+	dlg->activateWindow();
 }
 
 void Shell::showLoginWindow() {

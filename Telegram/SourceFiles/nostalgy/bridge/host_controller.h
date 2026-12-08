@@ -37,6 +37,7 @@ public:
 	void activate();
 	void hideToTray();
 	void openChat(not_null<History*> history, MsgId messageId = 0);
+	bool handleLocalUrl(const QString &url);
 	bool showTrayContextMenu(const QPoint &globalPos);
 
 private:

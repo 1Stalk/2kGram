@@ -24,6 +24,8 @@ set(nostalgy_files
     nostalgy/ui/message_renderer.cpp
     nostalgy/ui/pack_setup_dialog.h
     nostalgy/ui/pack_setup_dialog.cpp
+    nostalgy/ui/proxy_confirm_dialog.h
+    nostalgy/ui/proxy_confirm_dialog.cpp
     nostalgy/ui/update_dialog.h
     nostalgy/ui/update_dialog.cpp
     nostalgy/ui/smiley_picker_popup.h

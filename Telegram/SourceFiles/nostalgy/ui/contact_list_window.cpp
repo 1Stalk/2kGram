@@ -950,6 +950,23 @@ void ContactListWindow::revealArchivedGroup() {
 	_listView->expandAndScrollToGroup(kArchivedGroupName);
 }
 
+void ContactListWindow::refreshThemeIcons() {
+	setWindowIcon(Theme::icon(Theme::IconId::AppLogo));
+	if (_btnOnlineOnly) _btnOnlineOnly->setIcon(Theme::icon(Theme::IconId::OnlineFilter));
+	if (_btnGroups) _btnGroups->setIcon(Theme::icon(Theme::IconId::GroupsToggle));
+	if (_btnPrivacyTop) _btnPrivacyTop->setIcon(Theme::icon(Theme::IconId::PrivacyList));
+	if (_btnHistory) _btnHistory->setIcon(Theme::icon(Theme::IconId::History));
+	if (_btnPrefs) _btnPrefs->setIcon(Theme::icon(Theme::IconId::Preferences));
+	if (_btnSearch) _btnSearch->setIcon(Theme::icon(Theme::IconId::Search));
+	if (_btnMainMenu) _btnMainMenu->setIcon(Theme::icon(Theme::IconId::AppLogo));
+	if (_btnAddFind) _btnAddFind->setIcon(Theme::icon(Theme::IconId::AddContact));
+	if (_btnSettings) _btnSettings->setIcon(Theme::icon(Theme::IconId::AboutOrMenu));
+	syncSoundButton();
+	syncStatusControls();
+	rebuildList();
+	update();
+}
+
 void ContactListWindow::setForumExpandedForPreview(PeerKey peerId, bool expanded) {
 	_listView->setForumExpanded(peerId, expanded);
 }

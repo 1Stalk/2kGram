@@ -98,6 +98,7 @@ public:
 	void selectPeer(PeerKey peerId);
 	void setShowOffline(bool show);
 	void revealArchivedGroup();
+	void refreshThemeIcons();
 	void setForumExpandedForPreview(PeerKey peerId, bool expanded);
 
 Q_SIGNALS:

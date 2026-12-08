@@ -116,13 +116,14 @@ HostController::~HostController() = default;
 void HostController::discoverSkinAssets() {
 	const QString appDir = QCoreApplication::applicationDirPath();
 	const QStringList candidates = {
+		QDir::cleanPath(cWorkingDir() + QStringLiteral("tdata/nostalgy_packs/active/skin")),
 		QDir::cleanPath(appDir + QStringLiteral("/nostalgy_skin")),
 		QDir::cleanPath(appDir + QStringLiteral("/../../../refs/qip2010/assets/skin_qip2005")),
 		QDir::cleanPath(appDir + QStringLiteral("/../../refs/qip2010/assets/skin_qip2005")),
 		QString::fromLocal8Bit(qgetenv("NOSTALGY_SKIN_DIR")),
 	};
 	for (const auto &dir : candidates) {
-		if (!dir.isEmpty() && QDir(dir).exists()) {
+		if (!dir.isEmpty() && QDir(dir).exists() && QFile::exists(QDir(dir).filePath(QStringLiteral("res_0003.png")))) {
 			Theme::setSkinAssetsDir(dir);
 			break;
 		}
@@ -233,6 +234,13 @@ void HostController::openChat(not_null<History*> history, MsgId messageId) {
 		}
 	}
 	_shell->openChat(ChatKey{ peerId, topicRootId });
+}
+
+bool HostController::handleLocalUrl(const QString &url) {
+	if (!_enabled || !_shell) {
+		return false;
+	}
+	return _shell->handleProxyLink(url);
 }
 
 bool HostController::showTrayContextMenu(const QPoint &globalPos) {

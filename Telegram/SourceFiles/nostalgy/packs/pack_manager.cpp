@@ -28,6 +28,10 @@ const QStringList kSoundExts = {
 	QStringLiteral("ogg"),
 };
 
+const QStringList kSkinExts = {
+	QStringLiteral("png"),
+};
+
 int countMatchingFiles(const QString &dir, const QStringList &exts) {
 	if (dir.isEmpty() || !QDir(dir).exists()) {
 		return 0;
@@ -87,6 +91,11 @@ QString PackManager::soundsDir() const {
 	return QDir(_packsRootDir).filePath(QStringLiteral("sounds"));
 }
 
+QString PackManager::skinDir() const {
+	if (_packsRootDir.isEmpty()) return QString();
+	return QDir(_packsRootDir).filePath(QStringLiteral("skin"));
+}
+
 PackStatus PackManager::status() const {
 	PackStatus st;
 	st.smiliesCount = countMatchingFiles(smiliesDir(), kSmileyExts);
@@ -101,16 +110,23 @@ PackStatus PackManager::status() const {
 	if (st.soundsInstalled) {
 		st.soundsName = QStringLiteral("Звуки QIP 2010 (%1 файлов)").arg(st.soundsCount);
 	}
+	st.skinFilesCount = countMatchingFiles(skinDir(), kSkinExts);
+	st.skinInstalled = dirLooksLikeSkin(skinDir());
+	if (st.skinInstalled) {
+		st.skinName = QStringLiteral("Скин QIP 2005 (%1 иконок)").arg(st.skinFilesCount);
+	}
 	return st;
 }
 
-void PackManager::downloadAndInstallDefaults(const QString &smiliesUrl, const QString &soundsUrl) {
+void PackManager::downloadAndInstallDefaults(const QString &smiliesUrl, const QString &soundsUrl, const QString &skinUrl) {
 	if (_busy) return;
 	_busy = true;
 	_pendingSmiliesUrl = smiliesUrl.trimmed();
 	_pendingSoundsUrl = soundsUrl.trimmed();
+	_pendingSkinUrl = skinUrl.trimmed();
 	_smiliesInstalledInBatch = 0;
 	_soundsInstalledInBatch = 0;
+	_skinFilesInstalledInBatch = 0;
 	_step = StepKind::DownloadingSmilies;
 	Q_EMIT progressChanged(2, QStringLiteral("Подготовка к загрузке паков..."));
 	startNextStep();
@@ -128,16 +144,26 @@ void PackManager::startNextStep() {
 	}
 	if (_step == StepKind::DownloadingSounds) {
 		if (_pendingSoundsUrl.isEmpty()) {
+			_step = StepKind::DownloadingSkin;
+			startNextStep();
+			return;
+		}
+		startDownload(_pendingSoundsUrl, QStringLiteral("Скачивание звуков QIP 2010..."));
+		return;
+	}
+	if (_step == StepKind::DownloadingSkin) {
+		if (_pendingSkinUrl.isEmpty()) {
 			_busy = false;
 			_step = StepKind::None;
 			Q_EMIT progressChanged(100, QStringLiteral("Готово!"));
 			Q_EMIT packsChanged();
-			Q_EMIT finished(true, QStringLiteral("Установлено смайлов: %1, звуков: %2")
+			Q_EMIT finished(true, QStringLiteral("Установлено: %1 смайлов, %2 звуков, %3 иконок скина.")
 				.arg(_smiliesInstalledInBatch)
-				.arg(_soundsInstalledInBatch));
+				.arg(_soundsInstalledInBatch)
+				.arg(_skinFilesInstalledInBatch));
 			return;
 		}
-		startDownload(_pendingSoundsUrl, QStringLiteral("Скачивание звуков QIP 2010..."));
+		startDownload(_pendingSkinUrl, QStringLiteral("Скачивание скина QIP 2005..."));
 		return;
 	}
 }
@@ -157,12 +183,14 @@ void PackManager::startDownload(const QString &urlStr, const QString &stageLabel
 	req.setTransferTimeout(45000);
 
 	QNetworkReply *reply = _nam->get(req);
-	const int basePct = (_step == StepKind::DownloadingSmilies) ? 0 : 50;
+	const int basePct = (_step == StepKind::DownloadingSmilies)
+		? 0
+		: (_step == StepKind::DownloadingSounds ? 33 : 66);
 	Q_EMIT progressChanged(basePct + 2, stageLabel);
 
 	connect(reply, &QNetworkReply::downloadProgress, this, [this, basePct, stageLabel](qint64 rec, qint64 tot) {
 		if (tot > 0) {
-			const int stepPct = qBound(0, static_cast<int>((rec * 45) / tot), 45);
+			const int stepPct = qBound(0, static_cast<int>((rec * 30) / tot), 30);
 			Q_EMIT progressChanged(basePct + stepPct, QStringLiteral("%1 (%2 КБ)").arg(stageLabel).arg(rec / 1024));
 		}
 	});
@@ -181,7 +209,7 @@ void PackManager::handleDownloadFinished(QNetworkReply *reply, const QByteArray 
 		_busy = false;
 		const QString failedName = (_step == StepKind::DownloadingSmilies)
 			? QStringLiteral("смайлов")
-			: QStringLiteral("звуков");
+			: (_step == StepKind::DownloadingSounds ? QStringLiteral("звуков") : QStringLiteral("скина"));
 		_step = StepKind::None;
 		Q_EMIT finished(false, QStringLiteral("Ошибка скачивания %1: %2")
 			.arg(failedName, errStr.isEmpty() ? QStringLiteral("пустой ответ сервера") : errStr));
@@ -190,11 +218,14 @@ void PackManager::handleDownloadFinished(QNetworkReply *reply, const QByteArray 
 
 	const bool expectSmilies = (_step == StepKind::DownloadingSmilies);
 	const bool expectSounds = (_step == StepKind::DownloadingSounds);
+	const bool expectSkin = (_step == StepKind::DownloadingSkin);
 	QString err;
-	Q_EMIT progressChanged(expectSmilies ? 46 : 95,
-		expectSmilies ? QStringLiteral("Распаковка смайлов...") : QStringLiteral("Распаковка звуков..."));
+	Q_EMIT progressChanged(
+		expectSmilies ? 31 : (expectSounds ? 64 : 96),
+		expectSmilies ? QStringLiteral("Распаковка смайлов...")
+			: (expectSounds ? QStringLiteral("Распаковка звуков...") : QStringLiteral("Распаковка скина QIP 2005...")));
 
-	if (!installZipBytesAuto(data, expectSmilies, expectSounds, &err)) {
+	if (!installZipBytesAuto(data, expectSmilies, expectSounds, expectSkin, &err)) {
 		_busy = false;
 		_step = StepKind::None;
 		Q_EMIT finished(false, err);
@@ -205,13 +236,18 @@ void PackManager::handleDownloadFinished(QNetworkReply *reply, const QByteArray 
 		_smiliesInstalledInBatch = countMatchingFiles(smiliesDir(), kSmileyExts);
 		_step = StepKind::DownloadingSounds;
 		startNextStep();
-	} else {
+	} else if (_step == StepKind::DownloadingSounds) {
 		_soundsInstalledInBatch = countMatchingFiles(soundsDir(), kSoundExts);
+		_step = StepKind::DownloadingSkin;
+		startNextStep();
+	} else {
+		_skinFilesInstalledInBatch = countMatchingFiles(skinDir(), kSkinExts);
 		_busy = false;
 		_step = StepKind::None;
 		Q_EMIT progressChanged(100, QStringLiteral("Пак успешно установлен и применён!"));
 		Q_EMIT packsChanged();
-		Q_EMIT finished(true, QStringLiteral("Установлено: %1 смайлов Kolobok и %2 звуков QIP 2010.")
+		Q_EMIT finished(true, QStringLiteral("Установлено: скин QIP 2005 (%1 иконок), %2 смайлов Kolobok, %3 звуков QIP 2010.")
+			.arg(countMatchingFiles(skinDir(), kSkinExts))
 			.arg(countMatchingFiles(smiliesDir(), kSmileyExts))
 			.arg(countMatchingFiles(soundsDir(), kSoundExts)));
 	}
@@ -224,7 +260,7 @@ bool PackManager::installFromLocalZip(const QString &zipPath, QString *errorOut)
 		return false;
 	}
 	const QByteArray data = f.readAll();
-	const bool ok = installZipBytesAuto(data, false, false, errorOut);
+	const bool ok = installZipBytesAuto(data, false, false, false, errorOut);
 	if (ok) {
 		Q_EMIT packsChanged();
 		Q_EMIT finished(true, QStringLiteral("Локальный архив успешно установлен."));
@@ -236,6 +272,7 @@ bool PackManager::installZipBytesAuto(
 		const QByteArray &zipBytes,
 		bool expectSmilies,
 		bool expectSounds,
+		bool expectSkin,
 		QString *errorOut) {
 	if (_packsRootDir.isEmpty()) {
 		if (errorOut) *errorOut = QStringLiteral("Не задана папка для паков.");
@@ -251,8 +288,12 @@ bool PackManager::installZipBytesAuto(
 		return false;
 	}
 
-	const int nSmilies = countMatchingFiles(stageDir, kSmileyExts);
+	const QString resolvedSkin = resolveSkinSubdir(stageDir);
+	const bool hasSkin = !resolvedSkin.isEmpty();
 	const int nSounds = countMatchingFiles(stageDir, kSoundExts);
+	const int nSmilies = hasSkin && !expectSmilies
+		? countMatchingFiles(stageDir, { QStringLiteral("gif") })
+		: countMatchingFiles(stageDir, kSmileyExts);
 
 	if (expectSmilies && nSmilies == 0) {
 		QDir(stageDir).removeRecursively();
@@ -264,24 +305,55 @@ bool PackManager::installZipBytesAuto(
 		if (errorOut) *errorOut = QStringLiteral("В архиве не найдены звуковые файлы (.wav / .mp3 / .ogg).");
 		return false;
 	}
-	if (nSmilies == 0 && nSounds == 0) {
+	if (expectSkin && !hasSkin) {
 		QDir(stageDir).removeRecursively();
-		if (errorOut) *errorOut = QStringLiteral("Архив не содержит ни смайлов (.gif), ни звуков (.wav/.mp3).");
+		if (errorOut) *errorOut = QStringLiteral("В архиве не найдены файлы скина QIP 2005 (res_*.png / manifest.json).");
+		return false;
+	}
+	if (nSmilies == 0 && nSounds == 0 && !hasSkin) {
+		QDir(stageDir).removeRecursively();
+		if (errorOut) *errorOut = QStringLiteral("Архив не содержит ни скина, ни смайлов (.gif), ни звуков (.wav/.mp3).");
 		return false;
 	}
 
 	bool ok = true;
-	if ((expectSmilies || (!expectSounds && nSmilies > 0)) && nSmilies > 0) {
+	if ((expectSkin || (!expectSmilies && !expectSounds && hasSkin)) && hasSkin) {
+		ok = replaceDirectory(resolvedSkin, skinDir(), errorOut);
+	}
+	if (ok && (expectSmilies || (!expectSounds && !expectSkin && nSmilies > 0)) && nSmilies > 0) {
 		const QString sub = resolveContentSubdir(stageDir, kSmileyExts);
 		ok = replaceDirectory(sub, smiliesDir(), errorOut);
 	}
-	if (ok && (expectSounds || (!expectSmilies && nSounds > 0)) && nSounds > 0) {
+	if (ok && (expectSounds || (!expectSmilies && !expectSkin && nSounds > 0)) && nSounds > 0) {
 		const QString sub = resolveContentSubdir(stageDir, kSoundExts);
 		ok = replaceDirectory(sub, soundsDir(), errorOut);
 	}
 
 	QDir(stageDir).removeRecursively();
 	return ok;
+}
+
+bool PackManager::dirLooksLikeSkin(const QString &dir) {
+	if (dir.isEmpty() || !QDir(dir).exists()) {
+		return false;
+	}
+	const QDir d(dir);
+	return QFile::exists(d.filePath(QStringLiteral("res_0003.png")))
+		|| QFile::exists(d.filePath(QStringLiteral("res_0036.png")))
+		|| (QFile::exists(d.filePath(QStringLiteral("manifest.json"))) && dirHasFilesWithExt(dir, kSkinExts));
+}
+
+QString PackManager::resolveSkinSubdir(const QString &dir) {
+	if (dirLooksLikeSkin(dir)) {
+		return dir;
+	}
+	QDir d(dir);
+	for (const QFileInfo &sub : d.entryInfoList(QDir::NoDotAndDotDot | QDir::Dirs)) {
+		if (dirLooksLikeSkin(sub.absoluteFilePath())) {
+			return sub.absoluteFilePath();
+		}
+	}
+	return QString();
 }
 
 bool PackManager::dirHasFilesWithExt(const QString &dir, const QStringList &exts) {

@@ -2,6 +2,7 @@
 
 #include "nostalgy/model/shell_backend.h"
 #include "nostalgy/model/version.h"
+#include "nostalgy/ui/proxy_confirm_dialog.h"
 #include "nostalgy/ui/theme.h"
 #include "nostalgy/ui/widgets.h"
 
@@ -1033,6 +1034,39 @@ QWidget *PreferencesDialog::buildAdvancedPage() {
 	addForm->addWidget(btnAddPx, 1, 2);
 	gl->addLayout(addForm);
 	pl->addWidget(gbList);
+
+	auto *gbLink = new QGroupBox(QStringLiteral("Подключение по ссылке (tg-ws-proxy / tg://proxy)"), tPx);
+	auto *llk = new QVBoxLayout(gbLink);
+	llk->setSpacing(5);
+	auto *linkRow = new QHBoxLayout();
+	auto *edProxyLink = new QLineEdit(gbLink);
+	edProxyLink->setPlaceholderText(QStringLiteral("tg://proxy?server=127.0.0.1&port=1080&secret=dd..."));
+	auto *btnApplyLink = new QipActionButton(QStringLiteral("Подключить"), gbLink);
+	btnApplyLink->setFixedWidth(96);
+	connect(btnApplyLink, &QPushButton::clicked, this, [this, edProxyLink] {
+		const auto parsed = ProxyConfirmDialog::parseProxyUrl(edProxyLink->text());
+		if (!parsed.has_value()) {
+			showFeedbackBanner(false, QStringLiteral("Некорректная ссылка прокси. Ожидается tg://proxy?... или tg://socks?..."));
+			return;
+		}
+		if (_backend) {
+			_backend->addOrSelectProxy(*parsed);
+			_cmbProxyMode->setCurrentIndex(2);
+			edProxyLink->clear();
+		}
+	});
+	linkRow->addWidget(edProxyLink, 1);
+	linkRow->addWidget(btnApplyLink);
+	llk->addLayout(linkRow);
+	auto *regRow = new QHBoxLayout();
+	auto *btnRegTg = new QipActionButton(QStringLiteral("Привязать ссылки tg:// к NostalgyGram"), gbLink);
+	connect(btnRegTg, &QPushButton::clicked, this, [this] {
+		if (_backend) _backend->registerUrlScheme();
+	});
+	regRow->addWidget(btnRegTg);
+	regRow->addStretch(1);
+	llk->addLayout(regRow);
+	pl->addWidget(gbLink);
 	pl->addStretch(1);
 
 	// Subtab 1: System, Performance & Language

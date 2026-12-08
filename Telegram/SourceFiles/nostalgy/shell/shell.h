@@ -62,6 +62,8 @@ public:
 	void maybePromptFirstRunPackSetup();
 	void showUpdates(bool triggerCheck = true);
 	void maybeAutoCheckUpdates();
+	bool handleProxyLink(const QString &urlStr);
+	void promptApplyProxy(const ProxyServerItem &item);
 	void showLoginWindow();
 	void showPopup(const ChatKey &chat, const QString &senderName, const QString &text, bool autoHide = true);
 

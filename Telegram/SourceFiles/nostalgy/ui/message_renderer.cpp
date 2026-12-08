@@ -2,6 +2,7 @@
 
 #include "nostalgy/model/shell_backend.h"
 #include "nostalgy/packs/smiley_manager.h"
+#include "nostalgy/ui/proxy_confirm_dialog.h"
 #include "nostalgy/ui/theme.h"
 
 #include <QtCore/QBuffer>
@@ -299,6 +300,10 @@ void handleAnchorClick(const QUrl &url, IShellBackend *backend, const ChatKey &c
 	if (url.scheme() == QStringLiteral("http")
 		|| url.scheme() == QStringLiteral("https")
 		|| url.scheme() == QStringLiteral("tg")) {
+		if (ProxyConfirmDialog::isProxyUrl(url.toString())) {
+			backend->openProxyLink(url.toString());
+			return;
+		}
 		QDesktopServices::openUrl(url);
 	}
 }

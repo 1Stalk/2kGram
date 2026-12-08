@@ -132,6 +132,10 @@ public Q_SLOTS:
 		Q_UNUSED(tryIPv6);
 		Q_UNUSED(useForCalls);
 	}
+	virtual bool openProxyLink(const QString &urlStr) {
+		Q_EMIT proxyLinkRequested(urlStr);
+		return true;
+	}
 
 	virtual void addAyuRegexFilter(const QString &pattern, bool caseInsensitive, bool reversed) {
 		Q_UNUSED(pattern);
@@ -204,6 +208,7 @@ Q_SIGNALS:
 	void activeSessionsLoaded(const QVector<ActiveSessionItem> &sessions, int ttlDays);
 	void chatFoldersChanged();
 	void proxyServersChanged();
+	void proxyLinkRequested(const QString &urlStr);
 	void ayuRegexFiltersChanged();
 	void localCacheSizeChanged(const QString &sizeText);
 };
