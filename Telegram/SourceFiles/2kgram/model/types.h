@@ -146,6 +146,16 @@ struct ReplyQuote {
 	[[nodiscard]] bool isValid() const { return replyToMsgId != 0; }
 };
 
+struct PendingAttachment {
+	QString filePath;       // Non-empty for local files on disk
+	QImage pastedImage;     // Non-null for in-memory clipboard images (screenshots, copied images)
+	QByteArray pastedBytes; // Optional original encoded bytes from clipboard
+	QString displayName;
+	qint64 fileSize = 0;
+	bool isImage = false;
+	QImage thumbnail;       // Pre-scaled small preview for the staging chip
+};
+
 enum class TextEntityKind {
 	Bold,
 	Italic,

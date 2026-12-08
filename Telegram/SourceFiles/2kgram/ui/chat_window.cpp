@@ -7,9 +7,12 @@
 #include "2kgram/ui/theme.h"
 #include "2kgram/ui/widgets.h"
 
+#include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QEvent>
 #include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QMimeData>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QStandardPaths>
 #include <QtCore/QTextStream>
@@ -18,6 +21,12 @@
 #include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QClipboard>
 #include <QtGui/QDesktopServices>
+#include <QtGui/QDragEnterEvent>
+#include <QtGui/QDragLeaveEvent>
+#include <QtGui/QDragMoveEvent>
+#include <QtGui/QDropEvent>
+#include <QtGui/QFontMetrics>
+#include <QtGui/QImageReader>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QKeySequence>
 #include <QtGui/QLinearGradient>
@@ -29,12 +38,15 @@
 #include <QtGui/QTextDocument>
 #include <QtGui/QWheelEvent>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QCheckBox>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QFileDialog>
+#include <QtWidgets/QFrame>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QScrollArea>
 #include <QtWidgets/QScrollBar>
 #include <QtWidgets/QSplitter>
 #include <QtWidgets/QStackedWidget>
@@ -115,6 +127,118 @@ void QipGradientTextBrowser::mouseReleaseEvent(QMouseEvent *event) {
 	QTextBrowser::mouseReleaseEvent(event);
 }
 
+namespace {
+
+constexpr int kMaxStagedAttachments = 20;
+
+bool isImageExt(const QString &ext) {
+	const QString e = ext.toLower();
+	return e == QLatin1String("png")
+		|| e == QLatin1String("jpg")
+		|| e == QLatin1String("jpeg")
+		|| e == QLatin1String("webp")
+		|| e == QLatin1String("bmp")
+		|| e == QLatin1String("gif");
+}
+
+bool isCompressibleMediaExt(const QString &ext) {
+	const QString e = ext.toLower();
+	return e == QLatin1String("png")
+		|| e == QLatin1String("jpg")
+		|| e == QLatin1String("jpeg")
+		|| e == QLatin1String("webp")
+		|| e == QLatin1String("bmp")
+		|| e == QLatin1String("mp4")
+		|| e == QLatin1String("mov")
+		|| e == QLatin1String("mkv")
+		|| e == QLatin1String("webm")
+		|| e == QLatin1String("avi");
+}
+
+QString formatAttachmentBytes(qint64 bytes) {
+	if (bytes <= 0) return QString();
+	if (bytes < 1024) return QStringLiteral("%1 Б").arg(bytes);
+	if (bytes < 1024 * 1024) return QStringLiteral("%1 КБ").arg(QString::number(bytes / 1024.0, 'f', 1));
+	return QStringLiteral("%1 МБ").arg(QString::number(bytes / (1024.0 * 1024.0), 'f', 1));
+}
+
+QStringList extractLocalFilePaths(const QMimeData *mime) {
+	QStringList out;
+	if (!mime || !mime->hasUrls()) return out;
+	for (const QUrl &url : mime->urls()) {
+		if (!url.isLocalFile()) continue;
+		const QString local = url.toLocalFile();
+		const QFileInfo fi(local);
+		if (fi.exists() && fi.isFile()) {
+			out.append(local);
+		}
+	}
+	return out;
+}
+
+bool hasAttachableMimeData(const QMimeData *mime) {
+	if (!mime) return false;
+	if (!extractLocalFilePaths(mime).isEmpty()) return true;
+	if (mime->hasImage()) {
+		const QImage img = qvariant_cast<QImage>(mime->imageData());
+		if (!img.isNull()) return true;
+	}
+	return false;
+}
+
+PendingAttachment buildAttachmentFromFile(const QString &path) {
+	PendingAttachment att;
+	const QFileInfo fi(path);
+	att.filePath = path;
+	att.displayName = fi.fileName().isEmpty() ? path : fi.fileName();
+	att.fileSize = fi.size();
+	att.isImage = isImageExt(fi.suffix());
+	if (att.isImage) {
+		QImageReader reader(path);
+		reader.setAutoTransform(true);
+		const QSize orig = reader.size();
+		if (orig.isValid() && (orig.width() > 64 || orig.height() > 64)) {
+			reader.setScaledSize(orig.scaled(64, 64, Qt::KeepAspectRatio));
+		}
+		QImage thumb = reader.read();
+		if (!thumb.isNull()) {
+			att.thumbnail = thumb.scaled(30, 30, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+		}
+	}
+	return att;
+}
+
+std::optional<PendingAttachment> buildAttachmentFromClipboardImage(const QMimeData *mime) {
+	if (!mime || !mime->hasImage()) return std::nullopt;
+	const QImage img = qvariant_cast<QImage>(mime->imageData());
+	if (img.isNull()) return std::nullopt;
+
+	PendingAttachment att;
+	att.pastedImage = img;
+	att.isImage = true;
+	QString ext = QStringLiteral("png");
+	if (mime->hasFormat(QStringLiteral("image/png"))) {
+		att.pastedBytes = mime->data(QStringLiteral("image/png"));
+		ext = QStringLiteral("png");
+	} else if (mime->hasFormat(QStringLiteral("image/jpeg"))) {
+		att.pastedBytes = mime->data(QStringLiteral("image/jpeg"));
+		ext = QStringLiteral("jpg");
+	} else if (mime->hasFormat(QStringLiteral("image/gif"))) {
+		att.pastedBytes = mime->data(QStringLiteral("image/gif"));
+		ext = QStringLiteral("gif");
+	} else if (mime->hasFormat(QStringLiteral("image/webp"))) {
+		att.pastedBytes = mime->data(QStringLiteral("image/webp"));
+		ext = QStringLiteral("webp");
+	}
+	att.displayName = QStringLiteral("image_%1.%2")
+		.arg(QDateTime::currentDateTime().toString(QStringLiteral("HHmmss")), ext);
+	att.fileSize = att.pastedBytes.size();
+	att.thumbnail = img.scaled(30, 30, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+	return att;
+}
+
+} // namespace
+
 QipGradientPlainTextEdit::QipGradientPlainTextEdit(QWidget *parent)
 : QPlainTextEdit(parent) {
 	setFrameShape(QFrame::StyledPanel);
@@ -125,6 +249,10 @@ QipGradientPlainTextEdit::QipGradientPlainTextEdit(QWidget *parent)
 	viewport()->setMouseTracking(true);
 }
 
+void QipGradientPlainTextEdit::setMimePasteHandler(std::function<bool(const QMimeData *)> handler) {
+	_mimePasteHandler = std::move(handler);
+}
+
 void QipGradientPlainTextEdit::paintEvent(QPaintEvent *event) {
 	QPainter p(viewport());
 	QLinearGradient grad(0, 0, viewport()->width(), 0);
@@ -133,6 +261,20 @@ void QipGradientPlainTextEdit::paintEvent(QPaintEvent *event) {
 	p.fillRect(viewport()->rect(), grad);
 	p.end();
 	QPlainTextEdit::paintEvent(event);
+}
+
+bool QipGradientPlainTextEdit::canInsertFromMimeData(const QMimeData *source) const {
+	if (hasAttachableMimeData(source)) {
+		return true;
+	}
+	return QPlainTextEdit::canInsertFromMimeData(source);
+}
+
+void QipGradientPlainTextEdit::insertFromMimeData(const QMimeData *source) {
+	if (_mimePasteHandler && source && _mimePasteHandler(source)) {
+		return;
+	}
+	QPlainTextEdit::insertFromMimeData(source);
 }
 
 // --- QipChatTabBar ---
@@ -464,6 +606,10 @@ void ChatPaneWidget::setupUi() {
 			[this](const QString &) { showCopyToast(); });
 	});
 	connect(_historyView, &QWidget::customContextMenuRequested, this, &ChatPaneWidget::showHistoryContextMenu);
+	setAcceptDrops(true);
+	_historyView->setAcceptDrops(true);
+	_historyView->viewport()->setAcceptDrops(true);
+	_historyView->installEventFilter(this);
 	_historyView->viewport()->installEventFilter(this);
 	if (auto *sb = _historyView->verticalScrollBar()) {
 		sb->installEventFilter(this);
@@ -634,14 +780,108 @@ void ChatPaneWidget::setupUi() {
 	_replyBanner->setVisible(false);
 	inpLay->addWidget(_replyBanner);
 
+	// Staged attachments strip (shown when 1+ files/images are attached via button, Drag&Drop, or Ctrl+V)
+	_attachStrip = new QWidget(_inputContainer);
+	_attachStrip->setObjectName(QStringLiteral("QipAttachStrip"));
+	_attachStrip->setStyleSheet(QStringLiteral(
+		"QWidget#QipAttachStrip { background: #EBF4FD; border: 1px solid #96B8DC; border-left: 3px solid #357EC9; }"
+	));
+	auto *attOuter = new QVBoxLayout(_attachStrip);
+	attOuter->setContentsMargins(5, 2, 4, 3);
+	attOuter->setSpacing(2);
+
+	auto *attHdr = new QHBoxLayout();
+	attHdr->setContentsMargins(0, 0, 0, 0);
+	attHdr->setSpacing(6);
+	_attachSummaryLabel = new QLabel(_attachStrip);
+	_attachSummaryLabel->setStyleSheet(QStringLiteral(
+		"QLabel { color: #163C66; font-family: 'Tahoma'; font-size: 7.5pt; font-weight: bold; background: transparent; border: none; }"
+	));
+	attHdr->addWidget(_attachSummaryLabel);
+
+	_cbCompressMedia = new QCheckBox(QStringLiteral("Сжать фото / видео"), _attachStrip);
+	_cbCompressMedia->setStyleSheet(QStringLiteral(
+		"QCheckBox { color: #163C66; font-family: 'Tahoma'; font-size: 7.5pt; background: transparent; spacing: 4px; }"
+	));
+	_cbCompressMedia->setChecked(true);
+	connect(_cbCompressMedia, &QCheckBox::toggled, this, [this](bool checked) {
+		_compressPendingMedia = checked;
+	});
+	attHdr->addWidget(_cbCompressMedia);
+	attHdr->addStretch(1);
+
+	auto *btnAddMore = new QToolButton(_attachStrip);
+	btnAddMore->setFixedSize(18, 18);
+	btnAddMore->setText(QStringLiteral("+"));
+	btnAddMore->setToolTip(QStringLiteral("Добавить ещё файлы..."));
+	btnAddMore->setStyleSheet(QStringLiteral(
+		"QToolButton { background: #FFFFFF; color: #163C66; border: 1px solid #96B8DC; "
+		"font-family: 'Tahoma'; font-size: 9pt; font-weight: bold; padding: 0; }"
+		"QToolButton:hover { background: #D8ECFF; border-color: #357EC9; }"
+	));
+	connect(btnAddMore, &QToolButton::clicked, this, [this] {
+		const QStringList files = QFileDialog::getOpenFileNames(
+			this,
+			QStringLiteral("Добавить файлы к сообщению"),
+			QString(),
+			QStringLiteral("Все файлы (*.*)"));
+		if (!files.isEmpty()) {
+			stageFiles(files, std::nullopt);
+		}
+	});
+	attHdr->addWidget(btnAddMore);
+
+	auto *btnClearAttach = new QipToolButton(_attachStrip);
+	btnClearAttach->setFixedSize(18, 18);
+	btnClearAttach->setIcon(Theme::icon(Theme::IconId::CloseBtn));
+	btnClearAttach->setToolTip(QStringLiteral("Убрать все вложения (Esc)"));
+	connect(btnClearAttach, &QToolButton::clicked, this, &ChatPaneWidget::clearPendingAttachments);
+	attHdr->addWidget(btnClearAttach);
+	attOuter->addLayout(attHdr);
+
+	_attachScroll = new QScrollArea(_attachStrip);
+	_attachScroll->setFrameShape(QFrame::NoFrame);
+	_attachScroll->setWidgetResizable(true);
+	_attachScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	_attachScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+	_attachScroll->setFixedHeight(42);
+	_attachScroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; border: none; }"));
+	_attachScroll->viewport()->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+	_attachChipsHost = new QWidget(_attachScroll);
+	_attachChipsHost->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+	_attachChipsLayout = new QHBoxLayout(_attachChipsHost);
+	_attachChipsLayout->setContentsMargins(0, 0, 0, 0);
+	_attachChipsLayout->setSpacing(4);
+	_attachChipsLayout->addStretch(1);
+	_attachScroll->setWidget(_attachChipsHost);
+	attOuter->addWidget(_attachScroll);
+
+	_attachStrip->setVisible(false);
+	inpLay->addWidget(_attachStrip);
+
 	_inputEdit = new QipGradientPlainTextEdit(_inputContainer);
-	_inputEdit->setMinimumHeight(52);
+	_inputEdit->setMinimumHeight(44);
+	_inputEdit->setAcceptDrops(true);
+	_inputEdit->viewport()->setAcceptDrops(true);
 	_inputEdit->installEventFilter(this);
+	_inputEdit->viewport()->installEventFilter(this);
+	_inputEdit->setMimePasteHandler([this](const QMimeData *mime) {
+		return handleMimePaste(mime);
+	});
 	connect(_inputEdit, &QPlainTextEdit::textChanged, this, [this] {
 		_charCountLabel->setText(QString::number(_inputEdit->toPlainText().size()));
 	});
 	inpLay->addWidget(_inputEdit, 1);
 	lowerLay->addWidget(_inputContainer, 1);
+
+	_dropOverlayLabel = new QLabel(QStringLiteral("Отпустите файл(ы), чтобы прикрепить к сообщению"), this);
+	_dropOverlayLabel->setAlignment(Qt::AlignCenter);
+	_dropOverlayLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
+	_dropOverlayLabel->setStyleSheet(QStringLiteral(
+		"QLabel { background: rgba(228, 240, 252, 232); border: 2px dashed #357EC9; "
+		"color: #0B3566; font-family: 'Tahoma'; font-size: 10pt; font-weight: bold; }"
+	));
+	_dropOverlayLabel->hide();
 
 	_readOnlyBanner = new QWidget(lowerBox);
 	auto *roLay = new QHBoxLayout(_readOnlyBanner);
@@ -833,7 +1073,10 @@ void ChatPaneWidget::updateHeader() {
 	_sendButton->setEnabled(!ro);
 	_btnSmiley->setEnabled(!ro);
 	if (_btnQuote) _btnQuote->setEnabled(!ro);
-	if (ro) clearPendingReply();
+	if (ro) {
+		clearPendingReply();
+		clearPendingAttachments();
+	}
 	if (ro && _btnChannelMute) {
 		_btnChannelMute->setText(info.isMuted ? QStringLiteral("Вкл. звук") : QStringLiteral("Без звука"));
 		_btnChannelMute->setIcon(Theme::icon(info.isMuted ? Theme::IconId::SoundToggle : Theme::IconId::SoundMuted));
@@ -1514,30 +1757,245 @@ void ChatPaneWidget::scrollToBottom() {
 }
 
 void ChatPaneWidget::showAttachMenu() {
-	if (!_backend) return;
+	if (!_backend || !canAcceptAttachments()) return;
 	QMenu menu(this);
 	menu.setStyleSheet(Theme::popupMenuStyleSheet());
-	menu.addAction(Theme::icon(Theme::IconId::DetailsHome), QStringLiteral("Отправить фото..."), this, [this] {
+	menu.addAction(Theme::icon(Theme::IconId::DetailsHome), QStringLiteral("Прикрепить фото / видео..."), this, [this] {
 		const QStringList files = QFileDialog::getOpenFileNames(
 			this,
-			QStringLiteral("Выберите фото для отправки"),
+			QStringLiteral("Выберите фото или видео"),
 			QString(),
-			QStringLiteral("Изображения (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;Все файлы (*.*)"));
-		if (!files.isEmpty() && _backend) {
-			_backend->sendAttachment(_chat, files, true);
+			QStringLiteral("Медиа (*.png *.jpg *.jpeg *.webp *.bmp *.gif *.mp4 *.mov *.mkv *.webm);;Все файлы (*.*)"));
+		if (!files.isEmpty()) {
+			stageFiles(files, true);
 		}
 	});
-	menu.addAction(Theme::icon(Theme::IconId::SaveChat), QStringLiteral("Отправить файл / документ..."), this, [this] {
+	menu.addAction(Theme::icon(Theme::IconId::SaveChat), QStringLiteral("Прикрепить файл / документ..."), this, [this] {
 		const QStringList files = QFileDialog::getOpenFileNames(
 			this,
-			QStringLiteral("Выберите файл для отправки"),
+			QStringLiteral("Выберите файл"),
 			QString(),
 			QStringLiteral("Все файлы (*.*)"));
-		if (!files.isEmpty() && _backend) {
-			_backend->sendAttachment(_chat, files, false);
+		if (!files.isEmpty()) {
+			stageFiles(files, false);
 		}
 	});
 	menu.exec(_btnAttach->mapToGlobal(QPoint(0, -menu.sizeHint().height())));
+}
+
+bool ChatPaneWidget::canAcceptAttachments() const {
+	return _backend && _inputContainer && !_inputContainer->isHidden();
+}
+
+void ChatPaneWidget::stageFiles(const QStringList &filePaths, std::optional<bool> preferCompress) {
+	if (!canAcceptAttachments() || filePaths.isEmpty()) return;
+
+	const bool wasEmpty = _pendingAttachments.isEmpty();
+	bool allCompressible = true;
+	int added = 0;
+
+	for (const QString &path : filePaths) {
+		if (_pendingAttachments.size() >= kMaxStagedAttachments) break;
+		const QFileInfo fi(path);
+		if (!fi.exists() || !fi.isFile()) continue;
+		if (!isCompressibleMediaExt(fi.suffix())) {
+			allCompressible = false;
+		}
+		_pendingAttachments.append(buildAttachmentFromFile(path));
+		++added;
+	}
+	if (added == 0) return;
+
+	if (preferCompress.has_value()) {
+		_compressPendingMedia = *preferCompress;
+	} else if (wasEmpty) {
+		_compressPendingMedia = allCompressible;
+	}
+	updateAttachmentsStrip();
+	focusInput();
+}
+
+void ChatPaneWidget::stagePendingAttachment(const PendingAttachment &attachment, std::optional<bool> preferCompress) {
+	if (!canAcceptAttachments()) return;
+	if (_pendingAttachments.size() >= kMaxStagedAttachments) return;
+	const bool wasEmpty = _pendingAttachments.isEmpty();
+	_pendingAttachments.append(attachment);
+	if (preferCompress.has_value()) {
+		_compressPendingMedia = *preferCompress;
+	} else if (wasEmpty) {
+		_compressPendingMedia = attachment.isImage;
+	}
+	updateAttachmentsStrip();
+	focusInput();
+}
+
+void ChatPaneWidget::removePendingAttachmentAt(int index) {
+	if (index < 0 || index >= _pendingAttachments.size()) return;
+	_pendingAttachments.removeAt(index);
+	updateAttachmentsStrip();
+}
+
+void ChatPaneWidget::clearPendingAttachments() {
+	if (_pendingAttachments.isEmpty()) return;
+	_pendingAttachments.clear();
+	updateAttachmentsStrip();
+}
+
+void ChatPaneWidget::updateAttachmentsStrip() {
+	if (!_attachStrip || !_attachChipsLayout) return;
+
+	// Clear existing chip widgets while preserving trailing stretch item
+	while (_attachChipsLayout->count() > 1) {
+		QLayoutItem *item = _attachChipsLayout->takeAt(0);
+		if (item) {
+			if (QWidget *w = item->widget()) {
+				w->deleteLater();
+			}
+			delete item;
+		}
+	}
+
+	if (_pendingAttachments.isEmpty()) {
+		_attachStrip->setVisible(false);
+		return;
+	}
+
+	int mediaCount = 0;
+	for (int i = 0; i < _pendingAttachments.size(); ++i) {
+		const auto &att = _pendingAttachments.at(i);
+		const QString ext = QFileInfo(att.displayName).suffix();
+		const bool isMedia = att.isImage || isCompressibleMediaExt(ext);
+		if (isMedia) {
+			++mediaCount;
+		}
+
+		auto *chip = new QFrame(_attachChipsHost);
+		chip->setStyleSheet(QStringLiteral(
+			"QFrame { background: #FFFFFF; border: 1px solid #A8C4E0; border-radius: 2px; }"
+		));
+		chip->setFixedHeight(36);
+		auto *cl = new QHBoxLayout(chip);
+		cl->setContentsMargins(3, 2, 3, 2);
+		cl->setSpacing(4);
+
+		auto *iconLbl = new QLabel(chip);
+		iconLbl->setFixedSize(30, 30);
+		iconLbl->setAlignment(Qt::AlignCenter);
+		iconLbl->setStyleSheet(QStringLiteral("QLabel { background: #F0F6FC; border: 1px solid #C8DCEF; }"));
+		if (!att.thumbnail.isNull()) {
+			iconLbl->setPixmap(QPixmap::fromImage(att.thumbnail));
+		} else if (isMedia) {
+			iconLbl->setPixmap(Theme::iconPixmap(Theme::IconId::DetailsHome, 16));
+		} else {
+			iconLbl->setPixmap(Theme::iconPixmap(Theme::IconId::SaveChat, 16));
+		}
+		cl->addWidget(iconLbl);
+
+		auto *infoCol = new QVBoxLayout();
+		infoCol->setContentsMargins(0, 0, 0, 0);
+		infoCol->setSpacing(0);
+		const QFontMetrics fm(Theme::uiFont(7));
+		const QString elidedName = fm.elidedText(att.displayName, Qt::ElideMiddle, 118);
+		auto *nameLbl = new QLabel(elidedName, chip);
+		nameLbl->setToolTip(att.filePath.isEmpty() ? att.displayName : att.filePath);
+		nameLbl->setStyleSheet(QStringLiteral(
+			"QLabel { color: #0E2F54; font-family: 'Tahoma'; font-size: 7.5pt; font-weight: bold; background: transparent; border: none; }"
+		));
+		infoCol->addWidget(nameLbl);
+
+		QString subText;
+		if (!att.pastedImage.isNull()) {
+			subText = QStringLiteral("%1×%2").arg(att.pastedImage.width()).arg(att.pastedImage.height());
+		} else if (att.fileSize > 0) {
+			subText = formatAttachmentBytes(att.fileSize);
+		} else {
+			subText = att.isImage ? QStringLiteral("Изображение") : QStringLiteral("Файл");
+		}
+		auto *subLbl = new QLabel(subText, chip);
+		subLbl->setStyleSheet(QStringLiteral(
+			"QLabel { color: #546E88; font-family: 'Tahoma'; font-size: 7pt; background: transparent; border: none; }"
+		));
+		infoCol->addWidget(subLbl);
+		cl->addLayout(infoCol);
+
+		auto *btnDel = new QipToolButton(chip);
+		btnDel->setFixedSize(16, 16);
+		btnDel->setIcon(Theme::icon(Theme::IconId::CloseBtn));
+		btnDel->setToolTip(QStringLiteral("Убрать этот файл"));
+		connect(btnDel, &QToolButton::clicked, this, [this, i] {
+			removePendingAttachmentAt(i);
+		});
+		cl->addWidget(btnDel);
+
+		_attachChipsLayout->insertWidget(i, chip);
+	}
+
+	const int count = _pendingAttachments.size();
+	QString word = QStringLiteral("файлов");
+	if (count % 10 == 1 && count % 100 != 11) {
+		word = QStringLiteral("файл");
+	} else if (count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14)) {
+		word = QStringLiteral("файла");
+	}
+	_attachSummaryLabel->setText(QStringLiteral("Прикреплено: %1 %2").arg(count).arg(word));
+
+	const bool showCompress = (mediaCount > 0);
+	_cbCompressMedia->setVisible(showCompress);
+	if (showCompress) {
+		QSignalBlocker blocker(_cbCompressMedia);
+		_cbCompressMedia->setChecked(_compressPendingMedia);
+	}
+	_attachStrip->setVisible(true);
+}
+
+void ChatPaneWidget::setDropOverlayVisible(bool visible) {
+	if (!_dropOverlayLabel) return;
+	if (visible) {
+		_dropOverlayLabel->setGeometry(rect().adjusted(4, 4, -4, -4));
+		_dropOverlayLabel->show();
+		_dropOverlayLabel->raise();
+	} else {
+		_dropOverlayLabel->hide();
+	}
+}
+
+bool ChatPaneWidget::handleDragEnterOrMove(QDragMoveEvent *event) {
+	if (!event || !canAcceptAttachments()) return false;
+	if (hasAttachableMimeData(event->mimeData())) {
+		event->acceptProposedAction();
+		setDropOverlayVisible(true);
+		return true;
+	}
+	return false;
+}
+
+bool ChatPaneWidget::handleDropMime(const QMimeData *mime) {
+	setDropOverlayVisible(false);
+	if (!mime || !canAcceptAttachments()) return false;
+	const QStringList paths = extractLocalFilePaths(mime);
+	if (!paths.isEmpty()) {
+		stageFiles(paths, std::nullopt);
+		return true;
+	}
+	if (const auto imgAtt = buildAttachmentFromClipboardImage(mime)) {
+		stagePendingAttachment(*imgAtt, true);
+		return true;
+	}
+	return false;
+}
+
+bool ChatPaneWidget::handleMimePaste(const QMimeData *mime) {
+	if (!mime || !canAcceptAttachments()) return false;
+	const QStringList paths = extractLocalFilePaths(mime);
+	if (!paths.isEmpty()) {
+		stageFiles(paths, std::nullopt);
+		return true;
+	}
+	if (const auto imgAtt = buildAttachmentFromClipboardImage(mime)) {
+		stagePendingAttachment(*imgAtt, true);
+		return true;
+	}
+	return false;
 }
 
 void ChatPaneWidget::saveHistoryToFile() {
@@ -1571,16 +2029,24 @@ void ChatPaneWidget::saveHistoryToFile() {
 void ChatPaneWidget::sendCurrentInput() {
 	if (!_backend) return;
 	QString text = _inputEdit->toPlainText().trimmed();
-	if (text.isEmpty()) return;
-	if (_convertSmiliesToEmojiOnSend && _smilies && _smilies->hasPack()) {
+	if (text.isEmpty() && _pendingAttachments.isEmpty()) return;
+	if (!text.isEmpty() && _convertSmiliesToEmojiOnSend && _smilies && _smilies->hasPack()) {
 		text = MessageRenderer::transformOutsideCode(text, [this](const QString &part) {
 			return _smilies->convertCodesToUnicodeEmoji(part);
 		});
 	}
 	const ReplyQuote replyToSend = _pendingReply;
 	clearPendingReply();
-	_backend->sendMessage(_chat, text, replyToSend);
-	_inputEdit->clear();
+	if (!_pendingAttachments.isEmpty()) {
+		const QVector<PendingAttachment> toSend = _pendingAttachments;
+		const bool compress = _compressPendingMedia;
+		clearPendingAttachments();
+		_inputEdit->clear();
+		_backend->sendAttachments(_chat, toSend, text, compress, replyToSend);
+	} else {
+		_backend->sendMessage(_chat, text, replyToSend);
+		_inputEdit->clear();
+	}
 }
 
 void ChatPaneWidget::showSmileyPopup() {
@@ -1640,10 +2106,78 @@ void ChatPaneWidget::showEvent(QShowEvent *event) {
 
 void ChatPaneWidget::hideEvent(QHideEvent *event) {
 	QWidget::hideEvent(event);
+	setDropOverlayVisible(false);
 	updateAnimatorAttachment(false);
 }
 
+void ChatPaneWidget::resizeEvent(QResizeEvent *event) {
+	QWidget::resizeEvent(event);
+	if (_dropOverlayLabel && _dropOverlayLabel->isVisible()) {
+		_dropOverlayLabel->setGeometry(rect().adjusted(4, 4, -4, -4));
+	}
+}
+
+void ChatPaneWidget::dragEnterEvent(QDragEnterEvent *event) {
+	if (handleDragEnterOrMove(event)) {
+		return;
+	}
+	QWidget::dragEnterEvent(event);
+}
+
+void ChatPaneWidget::dragMoveEvent(QDragMoveEvent *event) {
+	if (handleDragEnterOrMove(event)) {
+		return;
+	}
+	QWidget::dragMoveEvent(event);
+}
+
+void ChatPaneWidget::dragLeaveEvent(QDragLeaveEvent *event) {
+	setDropOverlayVisible(false);
+	QWidget::dragLeaveEvent(event);
+}
+
+void ChatPaneWidget::dropEvent(QDropEvent *event) {
+	if (event && handleDropMime(event->mimeData())) {
+		event->acceptProposedAction();
+		return;
+	}
+	setDropOverlayVisible(false);
+	QWidget::dropEvent(event);
+}
+
 bool ChatPaneWidget::eventFilter(QObject *watched, QEvent *event) {
+	const bool isDropTarget = (_historyView && (watched == _historyView || watched == _historyView->viewport()))
+		|| (_inputEdit && (watched == _inputEdit || watched == _inputEdit->viewport()));
+	if (isDropTarget) {
+		if (event->type() == QEvent::DragEnter) {
+			if (handleDragEnterOrMove(static_cast<QDragEnterEvent*>(event))) {
+				return true;
+			}
+		} else if (event->type() == QEvent::DragMove) {
+			if (handleDragEnterOrMove(static_cast<QDragMoveEvent*>(event))) {
+				return true;
+			}
+		} else if (event->type() == QEvent::DragLeave) {
+			setDropOverlayVisible(false);
+		} else if (event->type() == QEvent::Drop) {
+			auto *de = static_cast<QDropEvent*>(event);
+			if (handleDropMime(de->mimeData())) {
+				de->acceptProposedAction();
+				return true;
+			}
+			setDropOverlayVisible(false);
+		}
+	}
+	if (_historyView && watched == _historyView && event->type() == QEvent::KeyPress) {
+		auto *ke = static_cast<QKeyEvent*>(event);
+		if (ke->matches(QKeySequence::Paste) && canAcceptAttachments()) {
+			if (const auto *cb = QGuiApplication::clipboard()) {
+				if (handleMimePaste(cb->mimeData())) {
+					return true;
+				}
+			}
+		}
+	}
 	if (_historyView && watched == _historyView->viewport()) {
 		if (event->type() == QEvent::Resize) {
 			repositionScrollDownButton();
@@ -1682,9 +2216,15 @@ bool ChatPaneWidget::eventFilter(QObject *watched, QEvent *event) {
 	}
 	if (watched == _inputEdit && event->type() == QEvent::KeyPress) {
 		auto *ke = static_cast<QKeyEvent*>(event);
-		if (ke->key() == Qt::Key_Escape && _pendingReply.isValid()) {
-			clearPendingReply();
-			return true;
+		if (ke->key() == Qt::Key_Escape) {
+			if (_pendingReply.isValid()) {
+				clearPendingReply();
+				return true;
+			}
+			if (!_pendingAttachments.isEmpty()) {
+				clearPendingAttachments();
+				return true;
+			}
 		}
 		const bool isEnter = (ke->key() == Qt::Key_Return || ke->key() == Qt::Key_Enter);
 		if (isEnter) {
@@ -1714,6 +2254,7 @@ ChatWindow::ChatWindow(IShellBackend *backend, ChatWindowMode mode, QWidget *par
 , _backend(backend)
 , _mode(mode) {
 	setObjectName(QStringLiteral("Gram2kChatWindow"));
+	setAcceptDrops(true);
 	setWindowIcon(Theme::appWindowIcon());
 	resize(560, 440);
 	setMinimumSize(360, 260);
@@ -1825,6 +2366,34 @@ void ChatWindow::changeEvent(QEvent *event) {
 		&& _activeChat.isValid() && _backend) {
 		_backend->markChatRead(_activeChat);
 	}
+}
+
+void ChatWindow::dragEnterEvent(QDragEnterEvent *event) {
+	if (event && hasAttachableMimeData(event->mimeData()) && activePane()) {
+		event->acceptProposedAction();
+		return;
+	}
+	QWidget::dragEnterEvent(event);
+}
+
+void ChatWindow::dragMoveEvent(QDragMoveEvent *event) {
+	if (event && hasAttachableMimeData(event->mimeData()) && activePane()) {
+		event->acceptProposedAction();
+		return;
+	}
+	QWidget::dragMoveEvent(event);
+}
+
+void ChatWindow::dragLeaveEvent(QDragLeaveEvent *event) {
+	QWidget::dragLeaveEvent(event);
+}
+
+void ChatWindow::dropEvent(QDropEvent *event) {
+	if (event && activePane() && activePane()->handleMimePaste(event->mimeData())) {
+		event->acceptProposedAction();
+		return;
+	}
+	QWidget::dropEvent(event);
 }
 
 void ChatWindow::addOrSelectChat(const ChatKey &chat) {

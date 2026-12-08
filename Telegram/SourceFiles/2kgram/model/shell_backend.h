@@ -93,6 +93,24 @@ public Q_SLOTS:
 		Q_UNUSED(filePaths);
 		Q_UNUSED(asPhoto);
 	}
+	virtual void sendAttachments(
+			const ChatKey &chat,
+			const QVector<PendingAttachment> &attachments,
+			const QString &caption,
+			bool compressMedia,
+			const ReplyQuote &reply = {}) {
+		Q_UNUSED(caption);
+		Q_UNUSED(reply);
+		QStringList paths;
+		for (const auto &att : attachments) {
+			if (!att.filePath.isEmpty()) {
+				paths.append(att.filePath);
+			}
+		}
+		if (!paths.isEmpty()) {
+			sendAttachment(chat, paths, compressMedia);
+		}
+	}
 	virtual void markChatRead(const ChatKey &chat) = 0;
 	virtual void openNativeSettings() = 0;
 	virtual void openNativeSettingsSection(const QString &sectionKey) {

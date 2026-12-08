@@ -48,6 +48,7 @@
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/chat/attach/attach_prepare.h"
+#include "ui/chat/attach/attach_send_files_way.h"
 #include "ui/empty_userpic.h"
 #include "ui/image/image.h"
 #include "ui/painter.h"
@@ -1386,25 +1387,9 @@ void AyuGramBackend::setChatMuted(PeerKey peerId, bool muted) {
 	scheduleContactsRefresh();
 }
 
-void AyuGramBackend::sendMessage(const ChatKey &chat, const QString &text, const ReplyQuote &reply) {
-	if (!_session || !chat.isValid() || text.trimmed().isEmpty()) {
-		return;
-	}
-	const auto history = _session->data().history(PeerId(chat.peerId));
-	auto action = Api::SendAction(history);
-	if (chat.isTopic()) {
-		action.replyTo.topicRootId = MsgId(chat.topicRootId);
-		action.replyTo.messageId = FullMsgId(PeerId(chat.peerId), MsgId(chat.topicRootId));
-	}
-	if (reply.isValid()) {
-		action.replyTo.messageId = FullMsgId(PeerId(chat.peerId), MsgId(reply.replyToMsgId));
-		const QString trimmedQuote = reply.quoteText.trimmed();
-		if (!trimmedQuote.isEmpty()) {
-			action.replyTo.quote = TextWithEntities{ trimmedQuote };
-			action.replyTo.quoteOffset = qMax(0, reply.quoteOffset);
-		}
-	}
-	auto msg = Api::MessageToSend(action);
+namespace {
+
+TextWithTags parseMarkdownToTextWithTags(const QString &text) {
 	const auto parsed = MessageRenderer::parseMarkdown(text);
 	EntitiesInText tgEntities;
 	tgEntities.reserve(parsed.entities.size());
@@ -1432,21 +1417,16 @@ void AyuGramBackend::sendMessage(const ChatKey &chat, const QString &text, const
 			tgEntities.push_back(EntityInText(type, ent.offset, ent.length, data));
 		}
 	}
-	msg.textWithTags = {
+	return TextWithTags{
 		parsed.text,
 		TextUtilities::ConvertEntitiesToTextTags(tgEntities)
 	};
-	_session->api().sendMessage(std::move(msg));
-	scheduleChatRefresh(chat);
-	Q_EMIT outgoingMessageSent(chat.peerId);
 }
 
-void AyuGramBackend::sendAttachment(const ChatKey &chat, const QStringList &filePaths, bool asPhoto) {
-	if (!_session || !chat.isValid() || filePaths.isEmpty()) {
-		return;
-	}
-	auto list = Storage::PrepareMediaList(filePaths, 320, _session->user()->isPremium());
-	if (list.files.empty()) {
+} // namespace
+
+void AyuGramBackend::sendMessage(const ChatKey &chat, const QString &text, const ReplyQuote &reply) {
+	if (!_session || !chat.isValid() || text.trimmed().isEmpty()) {
 		return;
 	}
 	const auto history = _session->data().history(PeerId(chat.peerId));
@@ -1455,11 +1435,121 @@ void AyuGramBackend::sendAttachment(const ChatKey &chat, const QStringList &file
 		action.replyTo.topicRootId = MsgId(chat.topicRootId);
 		action.replyTo.messageId = FullMsgId(PeerId(chat.peerId), MsgId(chat.topicRootId));
 	}
-	_session->api().sendFiles(
-		std::move(list),
-		asPhoto ? SendMediaType::Photo : SendMediaType::File,
-		nullptr,
-		std::move(action));
+	if (reply.isValid()) {
+		action.replyTo.messageId = FullMsgId(PeerId(chat.peerId), MsgId(reply.replyToMsgId));
+		const QString trimmedQuote = reply.quoteText.trimmed();
+		if (!trimmedQuote.isEmpty()) {
+			action.replyTo.quote = TextWithEntities{ trimmedQuote };
+			action.replyTo.quoteOffset = qMax(0, reply.quoteOffset);
+		}
+	}
+	auto msg = Api::MessageToSend(action);
+	msg.textWithTags = parseMarkdownToTextWithTags(text);
+	_session->api().sendMessage(std::move(msg));
+	scheduleChatRefresh(chat);
+	Q_EMIT outgoingMessageSent(chat.peerId);
+}
+
+void AyuGramBackend::sendAttachment(const ChatKey &chat, const QStringList &filePaths, bool asPhoto) {
+	QVector<PendingAttachment> items;
+	items.reserve(filePaths.size());
+	for (const QString &p : filePaths) {
+		PendingAttachment att;
+		att.filePath = p;
+		att.displayName = QFileInfo(p).fileName();
+		items.append(std::move(att));
+	}
+	sendAttachments(chat, items, QString(), asPhoto, {});
+}
+
+void AyuGramBackend::sendAttachments(
+		const ChatKey &chat,
+		const QVector<PendingAttachment> &attachments,
+		const QString &caption,
+		bool compressMedia,
+		const ReplyQuote &reply) {
+	if (!_session || !chat.isValid() || attachments.isEmpty()) {
+		return;
+	}
+	const bool isPremium = _session->user()->isPremium();
+	Ui::PreparedList combined;
+
+	for (const auto &att : attachments) {
+		if (!att.filePath.isEmpty()) {
+			auto part = Storage::PrepareMediaList(QStringList{ att.filePath }, 320, isPremium);
+			if (!part.files.empty()) {
+				combined.mergeToEnd(std::move(part));
+			}
+		} else if (!att.pastedImage.isNull()) {
+			QImage imgCopy = att.pastedImage;
+			QByteArray bytesCopy = att.pastedBytes;
+			auto part = Storage::PrepareMediaFromImage(std::move(imgCopy), std::move(bytesCopy), 320);
+			if (!part.files.empty()) {
+				if (!att.displayName.isEmpty()) {
+					part.files.front().displayName = att.displayName;
+				}
+				combined.mergeToEnd(std::move(part));
+			}
+		}
+	}
+	if (combined.files.empty()) {
+		return;
+	}
+
+	const auto history = _session->data().history(PeerId(chat.peerId));
+	auto action = Api::SendAction(history);
+	if (chat.isTopic()) {
+		action.replyTo.topicRootId = MsgId(chat.topicRootId);
+		action.replyTo.messageId = FullMsgId(PeerId(chat.peerId), MsgId(chat.topicRootId));
+	}
+	if (reply.isValid()) {
+		action.replyTo.messageId = FullMsgId(PeerId(chat.peerId), MsgId(reply.replyToMsgId));
+		const QString trimmedQuote = reply.quoteText.trimmed();
+		if (!trimmedQuote.isEmpty()) {
+			action.replyTo.quote = TextWithEntities{ trimmedQuote };
+			action.replyTo.quoteOffset = qMax(0, reply.quoteOffset);
+		}
+	}
+
+	const QString trimmedCaption = caption.trimmed();
+	TextWithTags captionTags = trimmedCaption.isEmpty()
+		? TextWithTags{}
+		: parseMarkdownToTextWithTags(trimmedCaption);
+
+	Ui::SendFilesWay way;
+	way.setGroupFiles(true);
+	way.setSendImagesAsPhotos(compressMedia);
+	auto groups = Ui::DivideByGroups(std::move(combined), way, false);
+	const auto mediaType = compressMedia ? SendMediaType::Photo : SendMediaType::File;
+
+	bool captionApplied = false;
+	for (auto &group : groups) {
+		if (group.list.files.empty()) {
+			continue;
+		}
+		if (!captionApplied && !captionTags.text.isEmpty()) {
+			auto &target = (group.type == Ui::AlbumType::File || group.type == Ui::AlbumType::Music)
+				? group.list.files.back()
+				: group.list.files.front();
+			target.caption = std::move(captionTags);
+			captionApplied = true;
+		}
+		const auto album = (group.type != Ui::AlbumType::None && group.list.files.size() > 1)
+			? std::make_shared<SendingAlbum>()
+			: nullptr;
+		_session->api().sendFiles(
+			std::move(group.list),
+			mediaType,
+			album,
+			action);
+		// Only attach the reply header to the first group if multiple groups are sent
+		action.replyTo = FullReplyTo();
+		if (chat.isTopic()) {
+			action.replyTo.topicRootId = MsgId(chat.topicRootId);
+			action.replyTo.messageId = FullMsgId(PeerId(chat.peerId), MsgId(chat.topicRootId));
+		}
+	}
+
 	scheduleChatRefresh(chat);
 	Q_EMIT outgoingMessageSent(chat.peerId);
 }

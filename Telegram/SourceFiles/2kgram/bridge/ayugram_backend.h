@@ -78,6 +78,12 @@ public Q_SLOTS:
 	void setChatMuted(PeerKey peerId, bool muted) override;
 	void sendMessage(const ChatKey &chat, const QString &text, const ReplyQuote &reply = {}) override;
 	void sendAttachment(const ChatKey &chat, const QStringList &filePaths, bool asPhoto) override;
+	void sendAttachments(
+		const ChatKey &chat,
+		const QVector<PendingAttachment> &attachments,
+		const QString &caption,
+		bool compressMedia,
+		const ReplyQuote &reply = {}) override;
 	void markChatRead(const ChatKey &chat) override;
 	void openNativeSettings() override;
 	void openNativeSettingsSection(const QString &sectionKey) override;

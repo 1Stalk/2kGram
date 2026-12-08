@@ -8,9 +8,15 @@
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QTextBrowser>
 #include <QtWidgets/QWidget>
+#include <functional>
+#include <optional>
 
+class QCheckBox;
 class QComboBox;
+class QHBoxLayout;
 class QLabel;
+class QMimeData;
+class QScrollArea;
 class QStackedWidget;
 class QTimer;
 
@@ -44,9 +50,15 @@ class QipGradientPlainTextEdit : public QPlainTextEdit {
 
 public:
 	explicit QipGradientPlainTextEdit(QWidget *parent = nullptr);
+	void setMimePasteHandler(std::function<bool(const QMimeData *)> handler);
 
 protected:
 	void paintEvent(QPaintEvent *event) override;
+	bool canInsertFromMimeData(const QMimeData *source) const override;
+	void insertFromMimeData(const QMimeData *source) override;
+
+private:
+	std::function<bool(const QMimeData *)> _mimePasteHandler;
 };
 
 // Classic QIP 2005 chat tab strip with red [x] on active tab
@@ -106,6 +118,10 @@ public:
 	void jumpToMessage(MessageKey msgId);
 	void setPendingReply(const ReplyQuote &reply);
 	void clearPendingReply();
+	void stageFiles(const QStringList &filePaths, std::optional<bool> preferCompress = std::nullopt);
+	void stagePendingAttachment(const PendingAttachment &attachment, std::optional<bool> preferCompress = std::nullopt);
+	void clearPendingAttachments();
+	bool handleMimePaste(const QMimeData *mime);
 	void setTypingText(const QString &text);
 	void focusInput();
 
@@ -124,6 +140,11 @@ protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
 	void showEvent(QShowEvent *event) override;
 	void hideEvent(QHideEvent *event) override;
+	void resizeEvent(QResizeEvent *event) override;
+	void dragEnterEvent(QDragEnterEvent *event) override;
+	void dragMoveEvent(QDragMoveEvent *event) override;
+	void dragLeaveEvent(QDragLeaveEvent *event) override;
+	void dropEvent(QDropEvent *event) override;
 
 private:
 	void setupUi();
@@ -138,6 +159,12 @@ private:
 	[[nodiscard]] bool findMessageBlockTopY(MessageKey msgId, qreal *topYOut) const;
 	void setLoadingOlderIndicatorVisible(bool visible);
 	void updateReplyBanner();
+	void updateAttachmentsStrip();
+	void removePendingAttachmentAt(int index);
+	void setDropOverlayVisible(bool visible);
+	[[nodiscard]] bool canAcceptAttachments() const;
+	[[nodiscard]] bool handleDragEnterOrMove(QDragMoveEvent *event);
+	[[nodiscard]] bool handleDropMime(const QMimeData *mime);
 	void showSmileyPopup();
 	void showAttachMenu();
 	void saveHistoryToFile();
@@ -166,6 +193,8 @@ private:
 	bool _hasUserScrolled = false;
 	bool _initialPinToBottom = true;
 	ReplyQuote _pendingReply;
+	QVector<PendingAttachment> _pendingAttachments;
+	bool _compressPendingMedia = true;
 	QHash<MessageKey, MessageItem> _renderedMessages;
 	QSet<QString> _activeSmileyIds;
 	QPointer<SmileyPickerPopup> _smileyPopup;
@@ -188,6 +217,13 @@ private:
 	QWidget *_inputContainer = nullptr;
 	QWidget *_replyBanner = nullptr;
 	QLabel *_replyBannerLabel = nullptr;
+	QWidget *_attachStrip = nullptr;
+	QLabel *_attachSummaryLabel = nullptr;
+	QCheckBox *_cbCompressMedia = nullptr;
+	QScrollArea *_attachScroll = nullptr;
+	QWidget *_attachChipsHost = nullptr;
+	QHBoxLayout *_attachChipsLayout = nullptr;
+	QLabel *_dropOverlayLabel = nullptr;
 	QWidget *_readOnlyBanner = nullptr;
 	QipActionButton *_btnChannelMute = nullptr;
 
@@ -243,6 +279,10 @@ Q_SIGNALS:
 protected:
 	void resizeEvent(QResizeEvent *event) override;
 	void changeEvent(QEvent *event) override;
+	void dragEnterEvent(QDragEnterEvent *event) override;
+	void dragMoveEvent(QDragMoveEvent *event) override;
+	void dragLeaveEvent(QDragLeaveEvent *event) override;
+	void dropEvent(QDropEvent *event) override;
 
 private:
 	void rebuildTabBar();
