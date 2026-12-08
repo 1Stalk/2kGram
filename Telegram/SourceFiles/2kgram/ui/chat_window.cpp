@@ -874,12 +874,13 @@ void ChatPaneWidget::setupUi() {
 	inpLay->addWidget(_inputEdit, 1);
 	lowerLay->addWidget(_inputContainer, 1);
 
-	_dropOverlayLabel = new QLabel(QStringLiteral("Отпустите файл(ы), чтобы прикрепить к сообщению"), this);
+	_dropOverlayLabel = new QLabel(QStringLiteral("Отпустите файл(ы), чтобы прикрепить к сообщению"), _inputEdit);
 	_dropOverlayLabel->setAlignment(Qt::AlignCenter);
+	_dropOverlayLabel->setWordWrap(true);
 	_dropOverlayLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
 	_dropOverlayLabel->setStyleSheet(QStringLiteral(
-		"QLabel { background: rgba(228, 240, 252, 232); border: 2px dashed #357EC9; "
-		"color: #0B3566; font-family: 'Tahoma'; font-size: 10pt; font-weight: bold; }"
+		"QLabel { background: rgba(228, 240, 252, 236); border: 2px dashed #357EC9; "
+		"color: #0B3566; font-family: 'Tahoma'; font-size: 8.5pt; font-weight: bold; padding: 2px 6px; }"
 	));
 	_dropOverlayLabel->hide();
 
@@ -1949,9 +1950,9 @@ void ChatPaneWidget::updateAttachmentsStrip() {
 }
 
 void ChatPaneWidget::setDropOverlayVisible(bool visible) {
-	if (!_dropOverlayLabel) return;
+	if (!_dropOverlayLabel || !_inputEdit) return;
 	if (visible) {
-		_dropOverlayLabel->setGeometry(rect().adjusted(4, 4, -4, -4));
+		_dropOverlayLabel->setGeometry(_inputEdit->rect());
 		_dropOverlayLabel->show();
 		_dropOverlayLabel->raise();
 	} else {
@@ -2112,8 +2113,8 @@ void ChatPaneWidget::hideEvent(QHideEvent *event) {
 
 void ChatPaneWidget::resizeEvent(QResizeEvent *event) {
 	QWidget::resizeEvent(event);
-	if (_dropOverlayLabel && _dropOverlayLabel->isVisible()) {
-		_dropOverlayLabel->setGeometry(rect().adjusted(4, 4, -4, -4));
+	if (_dropOverlayLabel && _dropOverlayLabel->isVisible() && _inputEdit) {
+		_dropOverlayLabel->setGeometry(_inputEdit->rect());
 	}
 }
 
@@ -2208,6 +2209,11 @@ bool ChatPaneWidget::eventFilter(QObject *watched, QEvent *event) {
 	if (watched == _avatarLabel && event->type() == QEvent::MouseButtonRelease) {
 		Q_EMIT userDetailsRequested(_chat.peerId);
 		return true;
+	}
+	if (watched == _inputEdit && event->type() == QEvent::Resize) {
+		if (_dropOverlayLabel && _dropOverlayLabel->isVisible()) {
+			_dropOverlayLabel->setGeometry(_inputEdit->rect());
+		}
 	}
 	if (watched == _inputEdit && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn)) {
 		if (window() && window()->isActiveWindow() && _backend) {
