@@ -8,6 +8,8 @@
   [ <a href="README.md">Русский</a> | English ]
 </p>
 
+**2kGram** is a desktop client aimed at recreating the full functionality of Telegram inside the classic **QIP** interface. The project is currently in **beta**: core features are already usable, while the remaining Telegram capabilities are still in progress and being gradually adapted to the classic UI.
+
 ## Features
 
 - Classic **QIP 2010** (**QIP 2005** skin) interface: narrow contact list with statuses, forum topics, and collapsible groups
