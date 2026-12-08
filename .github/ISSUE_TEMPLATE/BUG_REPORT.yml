@@ -1,72 +1,31 @@
-name: Bug report
-description: Report errors or unexpected behavior.
+name: Сообщить об ошибке
+description: Нашли баг или вылет — опишите, как его воспроизвести
 labels: [bug]
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Thanks for reporting issues of AyuGram Desktop!
-
-        To make it easier for us to help you please enter detailed information below.
   - type: textarea
+    id: description
     attributes:
-      label: Steps to reproduce
+      label: Что случилось и как воспроизвести
       placeholder: |
-        1. 
-        2. 
-        3. 
+        1. Открыл чат...
+        2. Нажал...
+        3. Произошло...
     validations:
       required: true
-  - type: textarea
-    attributes:
-      label: Expected behaviour
-      placeholder: Tell us what should happen
-    validations:
-      required: true
-  - type: textarea
-    attributes:
-      label: Actual behaviour
-      placeholder: Tell us what happens instead
-    validations:
-      required: true
+
   - type: input
+    id: environment
     attributes:
-      label: Operating system
-      description: >
-        Your operating system name, version and desktop environment.
-        **Don't use kernel version (uname), it's useless.**
+      label: Версия 2kGram и Windows
+      placeholder: Например, v0.2.1, Windows 11
     validations:
       required: true
-  - type: input
-    attributes:
-      label: Version of AyuGram Desktop
-      description: >
-        **Don't use 'latest'**, specify actual version.
-    validations:
-      required: true
-  - type: dropdown
-    attributes:
-      label: Installation source
-      multiple: false
-      options:
-        - Binary from GitHub / @AyuGramReleases channel
-        - Arch Linux (ayugram-desktop / ayugram-desktop-git)
-        - Arch Linux (ayugram-desktop-bin)
-        - flatpak by 0FL01
-        - Other (unofficial) source
-    validations:
-      required: true
-  - type: input
-    attributes:
-      label: Crash ID
-      description: >
-        If you're reporting a crash, please enter the crash ID from the crash reporter
-        opening on the next launch after crash.
+
   - type: textarea
+    id: extra
     attributes:
-      label: Logs
-      description: >
-        You can find log.txt using the `viewlogs`
-        [cheat code](https://github.com/telegramdesktop/tdesktop/wiki/Cheat-Codes).
-      placeholder: Insert log.txt here (if necessary)
-      render: shell
+      label: Скриншот или логи (необязательно)
+      description: Скриншот можно перетащить прямо сюда. При необходимости приложите `log.txt`.
+      placeholder: Необязательно
+    validations:
+      required: false

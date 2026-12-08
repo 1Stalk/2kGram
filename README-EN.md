@@ -24,18 +24,44 @@ Download the latest archive from the [Releases](https://github.com/1Stalk/2kGram
 > [!TIP]
 > If you experience connection issues, we recommend using [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) by Flowseal.
 
-## Build
+## Build (Windows x64)
 
-Follow the [AyuGramDesktop Windows build guide](https://github.com/AyuGram/AyuGramDesktop/blob/dev/docs/building-win-x64.md) to prepare `ThirdParty` and `Libraries`, then run in **x64 Native Tools Command Prompt**:
+### Requirements
+
+- **Visual Studio 2022** (or **Build Tools 2022**) with:
+  - MSVC v143 (`14.44+`, C++ x64/x86)
+  - C++ ATL & C++ MFC (v143, x86/x64)
+  - Windows 11 SDK (`10.0.26100.0`)
+  - CMake (included in *Desktop development with C++*)
+- **Git** and **Python 3.10+** (added to `PATH`)
+
+### Steps
+
+Open **x64 Native Tools Command Prompt for VS 2022** and run:
 
 ```cmd
+mkdir D:\2kGramBuild && cd /d D:\2kGramBuild
+git clone https://github.com/1Stalk/2kGram.git
+cd 2kGram
 git submodule update --init --recursive --depth 1
+Telegram\build\prepare\win.bat qt6
+```
+
+> `win.bat qt6` automatically creates `ThirdParty` and `Libraries` next to `2kGram` and builds dependencies. The first run takes 1–3 hours and is cached afterward.
+
+Once dependencies are ready, run in the same terminal:
+
+```cmd
 cd Telegram
 configure.bat x64 qt6 -D TDESKTOP_API_ID=<API_ID> -D TDESKTOP_API_HASH=<API_HASH>
 cmake --build ..\out --config Release --target Telegram -- /m
 ```
 
+You can get `API_ID` and `API_HASH` at [my.telegram.org](https://my.telegram.org) or use the public keys from [docs/api_credentials.md](docs/api_credentials.md).
+
 Output binary: `out\Release\2kGram.exe`.
+
+Want to contribute? See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## Credits
 
