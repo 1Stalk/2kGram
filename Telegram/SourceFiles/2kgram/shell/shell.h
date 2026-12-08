@@ -14,6 +14,7 @@ namespace Gram2k {
 class IShellBackend;
 class ContactListWindow;
 class ChatWindow;
+class MessageHistoryDialog;
 class PackManager;
 class PackSetupDialog;
 class PopupToast;
@@ -57,7 +58,7 @@ public:
 	void showPeerInfo(PeerKey peerId);
 	void showGlobalSearch();
 	void showPreferences(int sectionIndex = -1, int subTabIndex = -1, QWidget *parentOverride = nullptr);
-	void showHistory(PeerKey peerId = 0);
+	void showHistory(PeerKey peerId = 0, bool focusSearch = false);
 	void showPackSetup();
 	void maybePromptFirstRunPackSetup();
 	void showUpdates(bool triggerCheck = true);
@@ -92,6 +93,7 @@ private:
 	std::unique_ptr<UpdateManager> _updateManager;
 	QPointer<PackSetupDialog> _packSetupDialog;
 	QPointer<UpdateDialog> _updateDialog;
+	QPointer<MessageHistoryDialog> _historyDialog;
 
 	std::unique_ptr<ContactListWindow> _contactList;
 	std::unique_ptr<PopupToast> _popup;

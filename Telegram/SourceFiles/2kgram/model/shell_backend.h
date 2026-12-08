@@ -174,6 +174,27 @@ public Q_SLOTS:
 		Q_UNUSED(chat);
 		Q_UNUSED(targetMsgId);
 	}
+	// Independent history & per-chat server search APIs (used by MessageHistoryDialog
+	// so browsing/searching history never interferes with live ChatPaneWidget state).
+	virtual int requestHistorySlice(PeerKey peerId, MessageKey offsetMsgId = 0, int limit = 50) {
+		Q_UNUSED(peerId);
+		Q_UNUSED(offsetMsgId);
+		Q_UNUSED(limit);
+		return 0;
+	}
+	virtual int requestHistoryAround(PeerKey peerId, MessageKey targetMsgId, int limit = 40) {
+		Q_UNUSED(peerId);
+		Q_UNUSED(targetMsgId);
+		Q_UNUSED(limit);
+		return 0;
+	}
+	virtual int requestPeerSearch(PeerKey peerId, const QString &query, MessageKey offsetMsgId = 0, int limit = 50) {
+		Q_UNUSED(peerId);
+		Q_UNUSED(query);
+		Q_UNUSED(offsetMsgId);
+		Q_UNUSED(limit);
+		return 0;
+	}
 
 	virtual void requestTopics(PeerKey peerId) { Q_UNUSED(peerId); }
 	virtual void requestFullPeerInfo(PeerKey peerId) { Q_UNUSED(peerId); }
@@ -193,6 +214,10 @@ Q_SIGNALS:
 	void topicsChanged(PeerKey peerId);
 	void messageAdded(const ChatKey &chat, const MessageItem &message);
 	void messageUpdated(const ChatKey &chat, const MessageItem &message);
+	void messageThumbnailReady(PeerKey peerId, MessageKey msgId, const QImage &thumbnail);
+	void historySliceLoaded(int requestId, PeerKey peerId, const QVector<MessageItem> &messages, bool hasMore);
+	void historyAroundLoaded(int requestId, PeerKey peerId, MessageKey targetMsgId, const QVector<MessageItem> &messages, bool hasOlder, bool hasNewer);
+	void peerSearchResultsReady(int requestId, PeerKey peerId, const QString &query, int totalCount, const QVector<MessageItem> &matches, bool hasMore);
 	void voicePlaybackStateChanged(PeerKey peerId, MessageKey msgId, bool playing, const QString &progressText);
 	void incomingPopupRequested(const ChatKey &chat, const QString &senderName, const QString &text);
 	void outgoingMessageSent(PeerKey peerId);

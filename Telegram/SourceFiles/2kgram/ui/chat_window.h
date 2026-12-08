@@ -113,6 +113,7 @@ Q_SIGNALS:
 	void closeRequested(const ChatKey &chat);
 	void userDetailsRequested(PeerKey peerId);
 	void historyRequested(PeerKey peerId);
+	void historySearchRequested(PeerKey peerId);
 	void preferencesRequested();
 	void switchTopicRequested(const ChatKey &nextChat);
 	void toggleWindowModeRequested();
@@ -133,6 +134,9 @@ private:
 	void quoteSelectionOrCursor(bool allowEmptyQuote);
 	void showHistoryContextMenu(const QPoint &pos);
 	[[nodiscard]] MessageKey messageIdAtDocPosition(int docPos) const;
+	[[nodiscard]] bool findTopVisibleMessageAnchor(MessageKey *msgIdOut, qreal *viewportOffsetOut) const;
+	[[nodiscard]] bool findMessageBlockTopY(MessageKey msgId, qreal *topYOut) const;
+	void setLoadingOlderIndicatorVisible(bool visible);
 	void updateReplyBanner();
 	void showSmileyPopup();
 	void showAttachMenu();
@@ -157,6 +161,8 @@ private:
 	MessageKey _lastOldestMsgId = 0;
 	MessageKey _highlightedMsgId = 0;
 	MessageKey _pendingJumpMsgId = 0;
+	QVector<MessageKey> _renderedOrder;
+	bool _userScrolledDuringRestore = false;
 	ReplyQuote _pendingReply;
 	QHash<MessageKey, MessageItem> _renderedMessages;
 	QSet<QString> _activeSmileyIds;
@@ -173,6 +179,7 @@ private:
 
 	QipGradientTextBrowser *_historyView = nullptr;
 	QipScrollDownButton *_scrollDownBtn = nullptr;
+	QLabel *_loadingOlderLabel = nullptr;
 	QLabel *_copyToastLabel = nullptr;
 	QTimer *_copyToastTimer = nullptr;
 
@@ -224,6 +231,7 @@ Q_SIGNALS:
 	void compactModeChanged(bool compact);
 	void userDetailsRequested(PeerKey peerId);
 	void historyRequested(PeerKey peerId);
+	void historySearchRequested(PeerKey peerId);
 	void preferencesRequested();
 	void openChatRequested(const ChatKey &chat);
 	void chatClosed(const ChatKey &chat);

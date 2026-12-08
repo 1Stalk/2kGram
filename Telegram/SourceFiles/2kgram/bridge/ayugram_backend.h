@@ -120,6 +120,9 @@ public Q_SLOTS:
 	void showMediaInFolder(const ChatKey &chat, MessageKey msgId) override;
 	void loadOlderMessages(const ChatKey &chat) override;
 	void loadMessagesAround(const ChatKey &chat, MessageKey targetMsgId) override;
+	int requestHistorySlice(PeerKey peerId, MessageKey offsetMsgId = 0, int limit = 50) override;
+	int requestHistoryAround(PeerKey peerId, MessageKey targetMsgId, int limit = 40) override;
+	int requestPeerSearch(PeerKey peerId, const QString &query, MessageKey offsetMsgId = 0, int limit = 50) override;
 	void requestTopics(PeerKey peerId) override;
 	void requestFullPeerInfo(PeerKey peerId) override;
 	void requestSharedMedia(PeerKey peerId, SharedMediaCategory category) override;
@@ -168,11 +171,21 @@ private:
 	mutable QVector<PendingPhotoSave> _pendingPhotoSaves;
 	mutable QHash<QPair<PeerKey, MessageKey>, QString> _savedMediaPaths;
 
+	struct WaitingThumbnail {
+		PeerKey peerId = 0;
+		MessageKey msgId = 0;
+		QSize targetSize;
+		uint64_t mediaId = 0;
+		bool isPhoto = false;
+		bool wantGood = false;
+	};
 	mutable QHash<uint64_t, std::shared_ptr<Data::PhotoMedia>> _photoViews;
 	mutable QHash<uint64_t, std::shared_ptr<Data::DocumentMedia>> _docViews;
 	mutable QHash<PeerKey, Ui::PeerUserpicView> _userpics;
-	mutable QSet<ChatKey> _chatsWaitingThumbnails;
+	mutable QHash<QPair<PeerKey, MessageKey>, QImage> _thumbCache;
+	mutable QHash<QPair<PeerKey, MessageKey>, WaitingThumbnail> _waitingThumbnails;
 	mutable QSet<PeerKey> _peersWaitingAvatars;
+	int _nextHistoryRequestId = 1;
 
 	QSet<PeerKey> _pendingContactUpdates;
 	QSet<ChatKey> _pendingChatRefreshes;

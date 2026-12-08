@@ -99,7 +99,7 @@ Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *paren
 		openChat(chat);
 	});
 	connect(_contactList.get(), &ContactListWindow::userDetailsRequested, this, &Shell::showPeerInfo);
-	connect(_contactList.get(), &ContactListWindow::historyRequested, this, &Shell::showHistory);
+	connect(_contactList.get(), &ContactListWindow::historyRequested, this, [this](PeerKey peerId) { showHistory(peerId, false); });
 	connect(_contactList.get(), &ContactListWindow::globalSearchRequested, this, &Shell::showGlobalSearch);
 	connect(_contactList.get(), &ContactListWindow::preferencesRequested, this, [this] { showPreferences(); });
 	connect(_contactList.get(), &ContactListWindow::packSetupRequested, this, &Shell::showPackSetup);
@@ -428,7 +428,8 @@ void Shell::wireChatWindow(ChatWindow *win) {
 		}
 	});
 	connect(win, &ChatWindow::userDetailsRequested, this, &Shell::showPeerInfo);
-	connect(win, &ChatWindow::historyRequested, this, &Shell::showHistory);
+	connect(win, &ChatWindow::historyRequested, this, [this](PeerKey peerId) { showHistory(peerId, false); });
+	connect(win, &ChatWindow::historySearchRequested, this, [this](PeerKey peerId) { showHistory(peerId, true); });
 	connect(win, &ChatWindow::preferencesRequested, this, [this] { showPreferences(0); });
 	connect(win, &ChatWindow::setupPackRequested, this, &Shell::showPackSetup);
 	connect(win, &ChatWindow::openChatRequested, this, [this](const ChatKey &chat) {
@@ -613,18 +614,37 @@ void Shell::showPreferences(int sectionIndex, int subTabIndex, QWidget *parentOv
 	dlg->activateWindow();
 }
 
-void Shell::showHistory(PeerKey peerId) {
+void Shell::showHistory(PeerKey peerId, bool focusSearch) {
 	if (!_backend) return;
+	if (_historyDialog) {
+		if (peerId != 0) {
+			_historyDialog->selectPeer(peerId);
+		}
+		_historyDialog->show();
+		_historyDialog->raise();
+		_historyDialog->activateWindow();
+		if (focusSearch) {
+			_historyDialog->focusSearchInput();
+		}
+		return;
+	}
 	auto *dlg = new MessageHistoryDialog(
 		_backend,
 		peerId,
-		_contactList.get(),
+		nullptr,
 		_smileyManager.get(),
 		_settings.renderEmojiAsKoloboks);
 	dlg->setAttribute(Qt::WA_DeleteOnClose, true);
+	connect(dlg, &MessageHistoryDialog::jumpToChatMessageRequested, this, [this](PeerKey pid, MessageKey mid) {
+		openChatAtMessage(ChatKey{ pid, 0 }, mid);
+	});
+	_historyDialog = dlg;
 	dlg->show();
 	dlg->raise();
 	dlg->activateWindow();
+	if (focusSearch) {
+		dlg->focusSearchInput();
+	}
 }
 
 void Shell::showPackSetup() {

@@ -193,7 +193,8 @@ void AyuGramBackend::setSession(Main::Session *session) {
 	_photoViews.clear();
 	_docViews.clear();
 	_userpics.clear();
-	_chatsWaitingThumbnails.clear();
+	_thumbCache.clear();
+	_waitingThumbnails.clear();
 	_peersWaitingAvatars.clear();
 	_pendingContactUpdates.clear();
 	_pendingChatRefreshes.clear();
@@ -326,11 +327,41 @@ void AyuGramBackend::setSession(Main::Session *session) {
 
 	_session->downloaderTaskFinished(
 	) | rpl::on_next([=] {
-		if (!_chatsWaitingThumbnails.isEmpty()) {
-			const auto chats = _chatsWaitingThumbnails;
-			_chatsWaitingThumbnails.clear();
-			for (const ChatKey &k : chats) {
-				scheduleChatRefresh(k);
+		if (!_waitingThumbnails.isEmpty()) {
+			QList<QPair<PeerKey, MessageKey>> doneKeys;
+			for (auto it = _waitingThumbnails.constBegin(); it != _waitingThumbnails.constEnd(); ++it) {
+				const auto &wt = it.value();
+				Image *readyImg = nullptr;
+				if (wt.isPhoto) {
+					const auto pIt = _photoViews.constFind(wt.mediaId);
+					if (pIt != _photoViews.constEnd() && pIt.value()) {
+						readyImg = pIt.value()->image(Data::PhotoSize::Small);
+					}
+				} else {
+					const auto dIt = _docViews.constFind(wt.mediaId);
+					if (dIt != _docViews.constEnd() && dIt.value()) {
+						if (wt.wantGood) {
+							readyImg = dIt.value()->goodThumbnail();
+						}
+						if (!readyImg) {
+							readyImg = dIt.value()->thumbnail();
+						}
+					}
+				}
+				if (readyImg) {
+					const QImage scaled = fitThumbnailExact(readyImg->original(), wt.targetSize);
+					if (!scaled.isNull()) {
+						if (_thumbCache.size() >= 512) {
+							_thumbCache.clear();
+						}
+						_thumbCache.insert(it.key(), scaled);
+						Q_EMIT messageThumbnailReady(wt.peerId, wt.msgId, scaled);
+					}
+					doneKeys.append(it.key());
+				}
+			}
+			for (const auto &k : doneKeys) {
+				_waitingThumbnails.remove(k);
 			}
 		}
 		if (!_peersWaitingAvatars.isEmpty()) {
@@ -956,8 +987,13 @@ QImage AyuGramBackend::resolveThumbnail(not_null<HistoryItem*> item, const QSize
 	if (!media || !targetSize.isValid()) return QImage();
 
 	const auto peerKey = static_cast<PeerKey>(item->history()->peer->id.value);
-	const MessageKey topicId = item->history()->peer->isForum() ? item->topicRootId().bare : 0;
-	const ChatKey chatKey{ peerKey, topicId };
+	const MessageKey msgKey = item->id.bare;
+	const auto cacheKey = qMakePair(peerKey, msgKey);
+	if (const auto cached = _thumbCache.constFind(cacheKey);
+		cached != _thumbCache.constEnd() && cached.value().size() == targetSize) {
+		return cached.value();
+	}
+
 	const auto origin = item->fullId();
 
 	if (const auto photo = media->photo()) {
@@ -968,15 +1004,27 @@ QImage AyuGramBackend::resolveThumbnail(not_null<HistoryItem*> item, const QSize
 		if (!view) {
 			view = photo->createMediaView();
 		}
-		if (!view->image(Data::PhotoSize::Small)) {
-			view->wanted(Data::PhotoSize::Small, origin);
-			_chatsWaitingThumbnails.insert(chatKey);
-			_chatsWaitingThumbnails.insert(ChatKey{ peerKey, 0 });
+		if (Image *smallImg = view->image(Data::PhotoSize::Small)) {
+			const QImage scaled = fitThumbnailExact(smallImg->original(), targetSize);
+			if (!scaled.isNull()) {
+				if (_thumbCache.size() >= 512) _thumbCache.clear();
+				_thumbCache.insert(cacheKey, scaled);
+				_waitingThumbnails.remove(cacheKey);
+			}
+			return scaled;
 		}
-		Image *img = view->image(Data::PhotoSize::Small);
-		if (!img) img = view->image(Data::PhotoSize::Thumbnail);
-		if (!img) img = view->thumbnailInline();
-		return img ? fitThumbnailExact(img->original(), targetSize) : QImage();
+		view->wanted(Data::PhotoSize::Small, origin);
+		_waitingThumbnails.insert(cacheKey, WaitingThumbnail{
+			peerKey,
+			msgKey,
+			targetSize,
+			photo->id,
+			true,
+			false,
+		});
+		Image *fallback = view->image(Data::PhotoSize::Thumbnail);
+		if (!fallback) fallback = view->thumbnailInline();
+		return fallback ? fitThumbnailExact(fallback->original(), targetSize) : QImage();
 	}
 
 	if (const auto doc = media->document()) {
@@ -990,19 +1038,34 @@ QImage AyuGramBackend::resolveThumbnail(not_null<HistoryItem*> item, const QSize
 		if (!view) {
 			view = doc->createMediaView();
 		}
-		if (!view->thumbnail() && doc->hasThumbnail()) {
+		const bool wantGood = doc->isVideoFile() || doc->isAnimation() || doc->isVideoMessage();
+		Image *ready = wantGood ? view->goodThumbnail() : nullptr;
+		if (!ready) ready = view->thumbnail();
+		if (ready) {
+			const QImage scaled = fitThumbnailExact(ready->original(), targetSize);
+			if (!scaled.isNull()) {
+				if (_thumbCache.size() >= 512) _thumbCache.clear();
+				_thumbCache.insert(cacheKey, scaled);
+				_waitingThumbnails.remove(cacheKey);
+			}
+			return scaled;
+		}
+		if (doc->hasThumbnail()) {
 			view->thumbnailWanted(origin);
-			_chatsWaitingThumbnails.insert(chatKey);
-			_chatsWaitingThumbnails.insert(ChatKey{ peerKey, 0 });
 		}
-		Image *img = nullptr;
-		if (doc->isVideoFile() || doc->isAnimation() || doc->isVideoMessage()) {
+		if (wantGood) {
 			view->goodThumbnailWanted();
-			img = view->goodThumbnail();
 		}
-		if (!img) img = view->thumbnail();
-		if (!img) img = view->thumbnailInline();
-		return img ? fitThumbnailExact(img->original(), targetSize) : QImage();
+		_waitingThumbnails.insert(cacheKey, WaitingThumbnail{
+			peerKey,
+			msgKey,
+			targetSize,
+			doc->id,
+			false,
+			wantGood,
+		});
+		Image *fallback = view->thumbnailInline();
+		return fallback ? fitThumbnailExact(fallback->original(), targetSize) : QImage();
 	}
 
 	return QImage();
@@ -1631,7 +1694,6 @@ void AyuGramBackend::loadOlderMessages(const ChatKey &chat) {
 			return;
 		}
 		_loadingOlderChats.insert(chat);
-		scheduleChatRefresh(chat);
 		loadTopicSlice(chat, oldestId, kOlderHistorySlice, true);
 		return;
 	}
@@ -1656,7 +1718,6 @@ void AyuGramBackend::loadOlderMessages(const ChatKey &chat) {
 	}
 
 	_loadingOlderChats.insert(chat);
-	scheduleChatRefresh(chat);
 
 	const auto weakSession = base::make_weak(_session);
 	_session->api().request(MTPmessages_GetHistory(
@@ -1712,6 +1773,277 @@ void AyuGramBackend::loadOlderMessages(const ChatKey &chat) {
 		_loadingOlderChats.remove(chat);
 		scheduleChatRefresh(chat);
 	}).send();
+}
+
+int AyuGramBackend::requestHistorySlice(PeerKey peerId, MessageKey offsetMsgId, int limit) {
+	if (!_session || peerId == 0) {
+		return 0;
+	}
+	const int reqId = _nextHistoryRequestId++;
+	const auto peer = _session->data().peer(PeerId(peerId));
+	const auto weakSession = base::make_weak(_session);
+	const int safeLimit = qBound(10, limit, 100);
+
+	_session->api().request(MTPmessages_GetHistory(
+		peer->input(),
+		MTP_int(offsetMsgId),
+		MTP_int(0),
+		MTP_int(0),
+		MTP_int(safeLimit),
+		MTP_int(0),
+		MTP_int(0),
+		MTP_long(0)
+	)).done([=](const MTPmessages_Messages &result) {
+		const auto s = weakSession.get();
+		if (!s) return;
+
+		QMap<MessageKey, MessageItem> byId;
+		bool isFull = false;
+		int receivedCount = 0;
+
+		const auto process = [&](const MTPVector<MTPMessage> &msgs,
+			const MTPVector<MTPChat> &chats,
+			const MTPVector<MTPUser> &users,
+			bool full) {
+			s->data().processUsers(users);
+			s->data().processChats(chats);
+			isFull = full;
+			receivedCount = msgs.v.size();
+			for (const auto &m : msgs.v) {
+				if (const auto item = s->data().addNewMessage(m, MessageFlags(), NewMessageType::Existing)) {
+					byId.insert(item->id.bare, buildMessageItem(item));
+				}
+			}
+		};
+
+		result.match([&](const MTPDmessages_messages &data) {
+			process(data.vmessages(), data.vchats(), data.vusers(), true);
+		}, [&](const MTPDmessages_messagesSlice &data) {
+			process(data.vmessages(), data.vchats(), data.vusers(), false);
+		}, [&](const MTPDmessages_channelMessages &data) {
+			process(data.vmessages(), data.vchats(), data.vusers(), false);
+		}, [&](const MTPDmessages_messagesNotModified &) {
+			isFull = true;
+		});
+
+		// Include AyuGram-deleted messages cached locally in the same ID window
+		if (const auto history = s->data().historyLoaded(PeerId(peerId))) {
+			const MessageKey minId = byId.isEmpty() ? 0 : byId.firstKey();
+			const MessageKey maxId = (offsetMsgId == 0) ? 0 : offsetMsgId;
+			for (const auto &block : history->blocks) {
+				for (const auto &elem : block->messages) {
+					const auto item = elem->data();
+					if (!item->isDeleted()) continue;
+					const MessageKey mid = item->id.bare;
+					if (byId.contains(mid)) continue;
+					if (minId > 0 && mid < minId && !isFull) continue;
+					if (maxId > 0 && mid >= maxId) continue;
+					byId.insert(mid, buildMessageItem(item));
+				}
+			}
+		}
+
+		QVector<MessageItem> out;
+		out.reserve(byId.size());
+		for (auto it = byId.constBegin(); it != byId.constEnd(); ++it) {
+			out.append(it.value());
+		}
+		const bool hasMore = !isFull && receivedCount > 0;
+		Q_EMIT historySliceLoaded(reqId, peerId, out, hasMore);
+	}).fail([=](const MTP::Error &) {
+		Q_EMIT historySliceLoaded(reqId, peerId, {}, false);
+	}).send();
+
+	return reqId;
+}
+
+int AyuGramBackend::requestHistoryAround(PeerKey peerId, MessageKey targetMsgId, int limit) {
+	if (!_session || peerId == 0 || targetMsgId <= 0) {
+		return 0;
+	}
+	const int reqId = _nextHistoryRequestId++;
+	const auto peer = _session->data().peer(PeerId(peerId));
+	const auto weakSession = base::make_weak(_session);
+	const int safeLimit = qBound(10, limit, 100);
+	const int half = safeLimit / 2;
+
+	_session->api().request(MTPmessages_GetHistory(
+		peer->input(),
+		MTP_int(targetMsgId),
+		MTP_int(0),
+		MTP_int(-half),
+		MTP_int(safeLimit),
+		MTP_int(0),
+		MTP_int(0),
+		MTP_long(0)
+	)).done([=](const MTPmessages_Messages &result) {
+		const auto s = weakSession.get();
+		if (!s) return;
+
+		QMap<MessageKey, MessageItem> byId;
+		bool isFull = false;
+		int receivedCount = 0;
+
+		const auto process = [&](const MTPVector<MTPMessage> &msgs,
+			const MTPVector<MTPChat> &chats,
+			const MTPVector<MTPUser> &users,
+			bool full) {
+			s->data().processUsers(users);
+			s->data().processChats(chats);
+			isFull = full;
+			receivedCount = msgs.v.size();
+			for (const auto &m : msgs.v) {
+				if (const auto item = s->data().addNewMessage(m, MessageFlags(), NewMessageType::Existing)) {
+					byId.insert(item->id.bare, buildMessageItem(item));
+				}
+			}
+		};
+
+		result.match([&](const MTPDmessages_messages &data) {
+			process(data.vmessages(), data.vchats(), data.vusers(), true);
+		}, [&](const MTPDmessages_messagesSlice &data) {
+			process(data.vmessages(), data.vchats(), data.vusers(), false);
+		}, [&](const MTPDmessages_channelMessages &data) {
+			process(data.vmessages(), data.vchats(), data.vusers(), false);
+		}, [&](const MTPDmessages_messagesNotModified &) {
+			isFull = true;
+		});
+
+		// Ensure local AyuGram-deleted target or neighbors in this window are included
+		if (const auto history = s->data().historyLoaded(PeerId(peerId))) {
+			const MessageKey minId = byId.isEmpty() ? targetMsgId : byId.firstKey();
+			const MessageKey maxId = byId.isEmpty() ? targetMsgId : byId.lastKey();
+			for (const auto &block : history->blocks) {
+				for (const auto &elem : block->messages) {
+					const auto item = elem->data();
+					const MessageKey mid = item->id.bare;
+					if (mid == targetMsgId || (item->isDeleted() && mid >= minId && mid <= maxId)) {
+						if (!byId.contains(mid)) {
+							byId.insert(mid, buildMessageItem(item));
+						}
+					}
+				}
+			}
+		}
+
+		QVector<MessageItem> out;
+		out.reserve(byId.size());
+		for (auto it = byId.constBegin(); it != byId.constEnd(); ++it) {
+			out.append(it.value());
+		}
+		const bool hasOlder = !isFull && receivedCount > 0;
+		const bool hasNewer = !isFull && !out.isEmpty();
+		Q_EMIT historyAroundLoaded(reqId, peerId, targetMsgId, out, hasOlder, hasNewer);
+	}).fail([=](const MTP::Error &) {
+		Q_EMIT historyAroundLoaded(reqId, peerId, targetMsgId, {}, false, false);
+	}).send();
+
+	return reqId;
+}
+
+int AyuGramBackend::requestPeerSearch(PeerKey peerId, const QString &query, MessageKey offsetMsgId, int limit) {
+	const QString trimmed = query.trimmed();
+	if (!_session || peerId == 0 || trimmed.isEmpty()) {
+		return 0;
+	}
+	const int reqId = _nextHistoryRequestId++;
+	const auto peer = _session->data().peer(PeerId(peerId));
+	const auto weakSession = base::make_weak(_session);
+	const int safeLimit = qBound(10, limit, 100);
+
+	_session->api().request(MTPmessages_Search(
+		MTP_flags(0),
+		peer->input(),
+		MTP_string(trimmed),
+		MTP_inputPeerEmpty(),      // from_id
+		MTPInputPeer(),            // saved_peer_id
+		MTPVector<MTPReaction>(),  // saved_reaction
+		MTP_int(0),                // top_msg_id
+		MTP_inputMessagesFilterEmpty(),
+		MTP_int(0),                // min_date
+		MTP_int(0),                // max_date
+		MTP_int(offsetMsgId),      // offset_id
+		MTP_int(0),                // add_offset
+		MTP_int(safeLimit),        // limit
+		MTP_int(0),                // max_id
+		MTP_int(0),                // min_id
+		MTP_long(0)                // hash
+	)).done([=](const MTPmessages_Messages &result) {
+		const auto s = weakSession.get();
+		if (!s) return;
+
+		QVector<MessageItem> matches;
+		QSet<MessageKey> seenIds;
+		int totalCount = 0;
+		bool isFull = false;
+		int receivedCount = 0;
+
+		const auto process = [&](const MTPVector<MTPMessage> &msgs,
+			const MTPVector<MTPChat> &chats,
+			const MTPVector<MTPUser> &users,
+			int count,
+			bool full) {
+			s->data().processUsers(users);
+			s->data().processChats(chats);
+			totalCount = count;
+			isFull = full;
+			receivedCount = msgs.v.size();
+			matches.reserve(msgs.v.size());
+			for (const auto &m : msgs.v) {
+				if (const auto item = s->data().addNewMessage(m, MessageFlags(), NewMessageType::Existing)) {
+					const MessageKey mid = item->id.bare;
+					if (!seenIds.contains(mid)) {
+						seenIds.insert(mid);
+						matches.append(buildMessageItem(item));
+					}
+				}
+			}
+		};
+
+		result.match([&](const MTPDmessages_messages &data) {
+			process(data.vmessages(), data.vchats(), data.vusers(), data.vmessages().v.size(), true);
+		}, [&](const MTPDmessages_messagesSlice &data) {
+			process(data.vmessages(), data.vchats(), data.vusers(), data.vcount().v, false);
+		}, [&](const MTPDmessages_channelMessages &data) {
+			process(data.vmessages(), data.vchats(), data.vusers(), data.vcount().v, false);
+		}, [&](const MTPDmessages_messagesNotModified &) {
+			isFull = true;
+		});
+
+		// On first page, also merge any locally retained AyuGram-deleted messages matching query
+		if (offsetMsgId == 0) {
+			if (const auto history = s->data().historyLoaded(PeerId(peerId))) {
+				for (const auto &block : history->blocks) {
+					for (const auto &elem : block->messages) {
+						const auto item = elem->data();
+						if (!item->isDeleted()) continue;
+						const MessageKey mid = item->id.bare;
+						if (seenIds.contains(mid)) continue;
+						const QString txt = item->originalText().text;
+						if (txt.contains(trimmed, Qt::CaseInsensitive)) {
+							seenIds.insert(mid);
+							matches.append(buildMessageItem(item));
+							++totalCount;
+						}
+					}
+				}
+			}
+		}
+
+		// Keep matches sorted newest -> oldest (standard Telegram search order)
+		std::sort(matches.begin(), matches.end(), [](const MessageItem &a, const MessageItem &b) {
+			return a.id > b.id;
+		});
+		if (totalCount < matches.size()) {
+			totalCount = matches.size();
+		}
+		const bool hasMore = !isFull && receivedCount > 0;
+		Q_EMIT peerSearchResultsReady(reqId, peerId, trimmed, totalCount, matches, hasMore);
+	}).fail([=](const MTP::Error &) {
+		Q_EMIT peerSearchResultsReady(reqId, peerId, trimmed, 0, {}, false);
+	}).send();
+
+	return reqId;
 }
 
 void AyuGramBackend::requestFullPeerInfo(PeerKey peerId) {
