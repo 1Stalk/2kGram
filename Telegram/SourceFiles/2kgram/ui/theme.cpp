@@ -28,6 +28,8 @@ namespace {
 QString gSkinDir;
 QString gProtoDir;
 QHash<int, QPixmap> gPixmapCache;
+QIcon gWindowIconCache;
+bool gWindowIconCached = false;
 
 // Maps semantic IconId to QIP 2005 graph.dll resource ID (res_XXXX.png)
 int skinResourceNumber(IconId id) {
@@ -188,6 +190,8 @@ void setSkinAssetsDir(const QString &skinDir, const QString &protoDir) {
 	gSkinDir = skinDir;
 	gProtoDir = protoDir;
 	gPixmapCache.clear();
+	gWindowIconCache = QIcon();
+	gWindowIconCached = false;
 }
 
 QFont uiFont(int pointSize, bool bold) {
@@ -233,7 +237,10 @@ QIcon icon(IconId id, int size) {
 }
 
 QIcon appWindowIcon() {
-	static const QIcon cached = []() -> QIcon {
+	if (gWindowIconCached) {
+		return gWindowIconCache;
+	}
+	static const QIcon baseAppIcon = []() -> QIcon {
 		QIcon ico(QStringLiteral(":/gui/art/2kgram_icon256.ico"));
 		if (!ico.isNull() && !ico.availableSizes().isEmpty()) {
 			return ico;
@@ -244,7 +251,69 @@ QIcon appWindowIcon() {
 		}
 		return QIcon();
 	}();
-	return cached.isNull() ? icon(IconId::AppLogo, 32) : cached;
+	static const QImage baseAppImg = []() -> QImage {
+		QImage img(QStringLiteral(":/gui/art/2kgram_icon256.png"));
+		if (!img.isNull()) {
+			return img;
+		}
+		if (!baseAppIcon.isNull()) {
+			return baseAppIcon.pixmap(256, 256).toImage();
+		}
+		return QImage();
+	}();
+
+	QImage qipSmallImg;
+	QImage qipLargeImg;
+	if (!gSkinDir.isEmpty()) {
+		const QString pSmall = QDir(gSkinDir).filePath(QStringLiteral("res_0003.png"));
+		if (QFile::exists(pSmall)) {
+			qipSmallImg.load(pSmall);
+		}
+		const QString pLarge = QDir(gSkinDir).filePath(QStringLiteral("res_0149.png"));
+		if (QFile::exists(pLarge)) {
+			qipLargeImg.load(pLarge);
+		}
+	}
+
+	QIcon result;
+	if (!qipSmallImg.isNull() || !qipLargeImg.isNull()) {
+		int smallDim = 16;
+		int bigDim = 32;
+#ifdef Q_OS_WIN
+		smallDim = qMax(16, GetSystemMetrics(SM_CXSMICON));
+		bigDim = qMax(32, GetSystemMetrics(SM_CXICON));
+#endif
+		// Use QIP skin icon for the small top-left window titlebar icon (WM_SETICON ICON_SMALL)
+		const QImage &srcSmall = (smallDim <= 16 && !qipSmallImg.isNull())
+			? qipSmallImg
+			: (!qipLargeImg.isNull() ? qipLargeImg : qipSmallImg);
+		QImage scaledSmall = (srcSmall.size() == QSize(smallDim, smallDim))
+			? srcSmall
+			: srcSmall.scaled(smallDim, smallDim, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+		scaledSmall.setDevicePixelRatio(1.0);
+		result.addPixmap(QPixmap::fromImage(scaledSmall));
+
+		// Keep 2kGram app icon for large sizes (bottom Windows taskbar ICON_BIG & Alt+Tab)
+		if (!baseAppImg.isNull()) {
+			const int bigSizes[] = { bigDim, 48, 64, 128, 256 };
+			for (int sz : bigSizes) {
+				if (sz <= smallDim) continue;
+				QImage scaledBig = baseAppImg.scaled(sz, sz, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+				scaledBig.setDevicePixelRatio(1.0);
+				result.addPixmap(QPixmap::fromImage(scaledBig));
+			}
+		} else if (!qipLargeImg.isNull()) {
+			result.addPixmap(QPixmap::fromImage(qipLargeImg));
+		}
+	} else if (!baseAppIcon.isNull()) {
+		result = baseAppIcon;
+	} else {
+		result = icon(IconId::AppLogo, 32);
+	}
+
+	gWindowIconCache = result;
+	gWindowIconCached = true;
+	return gWindowIconCache;
 }
 
 IconId statusIconId(OnlineStatus status) {

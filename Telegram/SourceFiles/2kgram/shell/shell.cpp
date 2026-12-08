@@ -408,6 +408,21 @@ void Shell::reloadInstalledPacks() {
 	if (_contactList) {
 		_contactList->refreshThemeIcons();
 	}
+	const QIcon winIcon = Theme::appWindowIcon();
+	if (_tabbedWindow) {
+		_tabbedWindow->setWindowIcon(winIcon);
+	}
+	for (auto it = _separateWindows.begin(); it != _separateWindows.end(); ++it) {
+		if (it.value()) {
+			it.value()->setWindowIcon(winIcon);
+		}
+	}
+	if (_historyDialog) {
+		_historyDialog->setWindowIcon(winIcon);
+	}
+	if (_updateDialog) {
+		_updateDialog->setWindowIcon(winIcon);
+	}
 }
 
 void Shell::syncSoundPolicy() {
