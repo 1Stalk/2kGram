@@ -341,6 +341,7 @@ void AyuGramBackend::setSession(Main::Session *session) {
 					const auto dIt = _docViews.constFind(wt.mediaId);
 					if (dIt != _docViews.constEnd() && dIt.value()) {
 						if (wt.wantGood) {
+							dIt.value()->goodThumbnailWanted();
 							readyImg = dIt.value()->goodThumbnail();
 						}
 						if (!readyImg) {
@@ -1039,6 +1040,9 @@ QImage AyuGramBackend::resolveThumbnail(not_null<HistoryItem*> item, const QSize
 			view = doc->createMediaView();
 		}
 		const bool wantGood = doc->isVideoFile() || doc->isAnimation() || doc->isVideoMessage();
+		if (wantGood) {
+			view->goodThumbnailWanted();
+		}
 		Image *ready = wantGood ? view->goodThumbnail() : nullptr;
 		if (!ready) ready = view->thumbnail();
 		if (ready) {
@@ -1053,17 +1057,16 @@ QImage AyuGramBackend::resolveThumbnail(not_null<HistoryItem*> item, const QSize
 		if (doc->hasThumbnail()) {
 			view->thumbnailWanted(origin);
 		}
-		if (wantGood) {
-			view->goodThumbnailWanted();
+		if (doc->hasThumbnail() || wantGood) {
+			_waitingThumbnails.insert(cacheKey, WaitingThumbnail{
+				peerKey,
+				msgKey,
+				targetSize,
+				doc->id,
+				false,
+				wantGood,
+			});
 		}
-		_waitingThumbnails.insert(cacheKey, WaitingThumbnail{
-			peerKey,
-			msgKey,
-			targetSize,
-			doc->id,
-			false,
-			wantGood,
-		});
 		Image *fallback = view->thumbnailInline();
 		return fallback ? fitThumbnailExact(fallback->original(), targetSize) : QImage();
 	}
