@@ -1541,6 +1541,15 @@ QWidget *PreferencesDialog::buildGram2kPage() {
 	variantRow->addStretch(1);
 	sl->addLayout(variantRow);
 
+	auto *muteActiveRow = new QHBoxLayout();
+	muteActiveRow->setContentsMargins(34, 0, 0, 2);
+	_cbSoundMuteActiveChat = new QCheckBox(
+		QStringLiteral("Не воспроизводить звук нового сообщения, если окно этого чата активно"),
+		gbSnd);
+	muteActiveRow->addWidget(_cbSoundMuteActiveChat);
+	muteActiveRow->addStretch(1);
+	sl->addLayout(muteActiveRow);
+
 	addSoundRow(_cbSoundOutgoing, QStringLiteral("Исходящее сообщение (sndMsgSent)"), SoundEvent::OutgoingMessage);
 	addSoundRow(_cbSoundOnline, QStringLiteral("Контакт вошёл в сеть (sndOnline)"), SoundEvent::ContactOnline);
 	addSoundRow(_cbSoundStartup, QStringLiteral("Запуск и подключение (sndStartup)"), SoundEvent::Startup);
@@ -1810,6 +1819,7 @@ void PreferencesDialog::loadFromSnapshot(const SettingsSnapshot &s) {
 	_cbSoundIncoming->setChecked(s.soundIncoming);
 	_rbIncomingUhOh->setChecked(s.soundUseUhOh);
 	_rbIncomingQip->setChecked(!s.soundUseUhOh);
+	_cbSoundMuteActiveChat->setChecked(s.soundMuteInActiveChat);
 	_cbSoundOutgoing->setChecked(s.soundOutgoing);
 	_cbSoundOnline->setChecked(s.soundOnline);
 	_cbSoundStartup->setChecked(s.soundStartup);
@@ -1975,6 +1985,7 @@ SettingsSnapshot PreferencesDialog::snapshot() const {
 	s.playSounds = _cbPlaySounds->isChecked();
 	s.soundIncoming = _cbSoundIncoming->isChecked();
 	s.soundUseUhOh = _rbIncomingUhOh->isChecked();
+	s.soundMuteInActiveChat = _cbSoundMuteActiveChat->isChecked();
 	s.soundOutgoing = _cbSoundOutgoing->isChecked();
 	s.soundOnline = _cbSoundOnline->isChecked();
 	s.soundStartup = _cbSoundStartup->isChecked();

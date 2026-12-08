@@ -27,6 +27,7 @@
 #include <QtGui/QTextBlock>
 #include <QtGui/QTextCursor>
 #include <QtGui/QTextDocument>
+#include <QtGui/QWheelEvent>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QFileDialog>
@@ -464,6 +465,9 @@ void ChatPaneWidget::setupUi() {
 	});
 	connect(_historyView, &QWidget::customContextMenuRequested, this, &ChatPaneWidget::showHistoryContextMenu);
 	_historyView->viewport()->installEventFilter(this);
+	if (auto *sb = _historyView->verticalScrollBar()) {
+		sb->installEventFilter(this);
+	}
 
 	_loadingOlderLabel = new QLabel(QStringLiteral("Загрузка более ранних сообщений..."), _historyView->viewport());
 	_loadingOlderLabel->setStyleSheet(QStringLiteral(
@@ -489,17 +493,39 @@ void ChatPaneWidget::setupUi() {
 		connect(sb, &QScrollBar::valueChanged, this, [this](int value) {
 			updateScrollDownButtonVisibility();
 			if (_reloadingHistory) return;
-			_userScrolledDuringRestore = true;
-			if (!_backend) return;
 			auto *bar = _historyView->verticalScrollBar();
-			if (bar && bar->maximum() > 0 && value <= 36
+			if (!bar) return;
+			const int maxVal = bar->maximum();
+			const bool atBottom = (maxVal <= 0) || ((maxVal - value) <= 24);
+			if (!_initialPinToBottom) {
+				_userScrolledDuringRestore = true;
+				if (!atBottom) {
+					_hasUserScrolled = true;
+				} else {
+					_hasUserScrolled = false;
+					if (window() && window()->isActiveWindow() && _backend) {
+						_backend->markChatRead(_chat);
+					}
+				}
+			}
+			if (!_backend) return;
+			if (maxVal > 0 && value <= 36
+				&& _hasUserScrolled
+				&& !_initialPinToBottom
 				&& _backend->hasMoreOlderMessages(_chat)
 				&& !_backend->isLoadingOlderMessages(_chat)) {
 				setLoadingOlderIndicatorVisible(true);
 				_backend->loadOlderMessages(_chat);
 			}
 		});
-		connect(sb, &QScrollBar::rangeChanged, this, [this](int, int) {
+		connect(sb, &QScrollBar::rangeChanged, this, [this](int, int newMax) {
+			if (!_reloadingHistory && (_initialPinToBottom || !_hasUserScrolled) && _pendingJumpMsgId == 0 && newMax > 0) {
+				if (auto *bar = _historyView ? _historyView->verticalScrollBar() : nullptr) {
+					_reloadingHistory = true;
+					bar->setValue(newMax);
+					_reloadingHistory = false;
+				}
+			}
 			updateScrollDownButtonVisibility();
 		});
 	}
@@ -956,7 +982,7 @@ void ChatPaneWidget::reloadMessages() {
 	const int prevVal = sb ? sb->value() : 0;
 	const int prevMax = sb ? sb->maximum() : 0;
 	const int distFromBottom = qMax(0, prevMax - prevVal);
-	const bool wasAtBottom = wasEmpty || !sb || (prevMax > 0 && distFromBottom <= 24);
+	const bool wasAtBottom = wasEmpty || _initialPinToBottom || !sb || prevMax <= 0 || distFromBottom <= 24;
 
 	// Fast-path 1: nothing structurally changed (e.g. outbox read receipt or duplicate refresh)
 	if (!wasEmpty && _pendingJumpMsgId == 0 && msgs.size() == _renderedOrder.size()) {
@@ -1097,8 +1123,11 @@ void ChatPaneWidget::reloadMessages() {
 		const QString anchor = QStringLiteral("msg_%1").arg(_pendingJumpMsgId);
 		_historyView->scrollToAnchor(anchor);
 		_pendingJumpMsgId = 0;
+		_initialPinToBottom = false;
+		_hasUserScrolled = true;
 	} else if (sb) {
-		if (prependedOlder) {
+		const bool keepTopAnchor = prependedOlder && _hasUserScrolled && !wasAtBottom;
+		if (keepTopAnchor) {
 			restoreAnchorPosition();
 			// Guard against Qt deferred scrollbar/viewport width adjustment right after setUpdatesEnabled(true)
 			QTimer::singleShot(0, this, [this, restoreAnchorPosition]() {
@@ -1108,10 +1137,18 @@ void ChatPaneWidget::reloadMessages() {
 				_reloadingHistory = false;
 				updateScrollDownButtonVisibility();
 			});
-		} else if (wasAtBottom && !hasAnchor) {
+		} else if (wasAtBottom || !_hasUserScrolled || _initialPinToBottom) {
 			sb->setValue(sb->maximum());
-		} else if (wasAtBottom) {
-			sb->setValue(sb->maximum());
+			// Guard against Qt deferred layout / viewport resize right after initial open or message growth
+			QTimer::singleShot(0, this, [this]() {
+				if (_hasUserScrolled || _reloadingHistory || _pendingJumpMsgId != 0 || !_historyView) return;
+				if (auto *bar = _historyView->verticalScrollBar()) {
+					_reloadingHistory = true;
+					bar->setValue(bar->maximum());
+					_reloadingHistory = false;
+				}
+				updateScrollDownButtonVisibility();
+			});
 		} else if (hasAnchor) {
 			restoreAnchorPosition();
 		} else {
@@ -1126,6 +1163,8 @@ void ChatPaneWidget::reloadMessages() {
 
 void ChatPaneWidget::jumpToMessage(MessageKey msgId) {
 	if (msgId == 0) return;
+	_initialPinToBottom = false;
+	_hasUserScrolled = true;
 	_highlightedMsgId = msgId;
 	_pendingJumpMsgId = msgId;
 	if (_renderedMessages.contains(msgId)) {
@@ -1464,8 +1503,12 @@ void ChatPaneWidget::updateScrollDownButtonVisibility() {
 
 void ChatPaneWidget::scrollToBottom() {
 	if (!_historyView) return;
+	_initialPinToBottom = false;
+	_hasUserScrolled = false;
 	if (auto *sb = _historyView->verticalScrollBar()) {
+		_reloadingHistory = true;
 		sb->setValue(sb->maximum());
+		_reloadingHistory = false;
 	}
 	updateScrollDownButtonVisibility();
 }
@@ -1569,6 +1612,30 @@ void ChatPaneWidget::showSmileyPopup() {
 void ChatPaneWidget::showEvent(QShowEvent *event) {
 	QWidget::showEvent(event);
 	updateAnimatorAttachment(!_activeSmileyIds.isEmpty());
+	if (_initialPinToBottom && _pendingJumpMsgId == 0 && !_hasUserScrolled) {
+		QTimer::singleShot(0, this, [this]() {
+			if (!_historyView || _hasUserScrolled || _pendingJumpMsgId != 0) {
+				_initialPinToBottom = false;
+				return;
+			}
+			if (auto *doc = _historyView->document()) {
+				const int vw = _historyView->viewport()->width();
+				if (vw > 0) {
+					doc->setTextWidth(vw);
+					if (auto *layout = doc->documentLayout()) {
+						(void)layout->documentSize();
+					}
+				}
+			}
+			if (auto *sb = _historyView->verticalScrollBar()) {
+				_reloadingHistory = true;
+				sb->setValue(sb->maximum());
+				_reloadingHistory = false;
+			}
+			_initialPinToBottom = false;
+			updateScrollDownButtonVisibility();
+		});
+	}
 }
 
 void ChatPaneWidget::hideEvent(QHideEvent *event) {
@@ -1577,12 +1644,41 @@ void ChatPaneWidget::hideEvent(QHideEvent *event) {
 }
 
 bool ChatPaneWidget::eventFilter(QObject *watched, QEvent *event) {
-	if (_historyView && watched == _historyView->viewport() && event->type() == QEvent::Resize) {
-		repositionScrollDownButton();
+	if (_historyView && watched == _historyView->viewport()) {
+		if (event->type() == QEvent::Resize) {
+			repositionScrollDownButton();
+			if (_initialPinToBottom && _pendingJumpMsgId == 0 && !_hasUserScrolled) {
+				if (auto *sb = _historyView->verticalScrollBar()) {
+					_reloadingHistory = true;
+					sb->setValue(sb->maximum());
+					_reloadingHistory = false;
+				}
+			}
+		} else if (event->type() == QEvent::Wheel) {
+			auto *we = static_cast<QWheelEvent*>(event);
+			if (we->angleDelta().y() > 0) {
+				_initialPinToBottom = false;
+				_hasUserScrolled = true;
+			}
+		} else if (event->type() == QEvent::MouseButtonPress) {
+			if (window() && window()->isActiveWindow() && _backend) {
+				_backend->markChatRead(_chat);
+			}
+		}
+	}
+	if (_historyView && watched == _historyView->verticalScrollBar()
+		&& event->type() == QEvent::MouseButtonPress) {
+		_initialPinToBottom = false;
+		_hasUserScrolled = true;
 	}
 	if (watched == _avatarLabel && event->type() == QEvent::MouseButtonRelease) {
 		Q_EMIT userDetailsRequested(_chat.peerId);
 		return true;
+	}
+	if (watched == _inputEdit && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::FocusIn)) {
+		if (window() && window()->isActiveWindow() && _backend) {
+			_backend->markChatRead(_chat);
+		}
 	}
 	if (watched == _inputEdit && event->type() == QEvent::KeyPress) {
 		auto *ke = static_cast<QKeyEvent*>(event);
@@ -1654,6 +1750,23 @@ ChatWindow::ChatWindow(IShellBackend *backend, ChatWindowMode mode, QWidget *par
 			rebuildTabBar();
 			updateWindowTitle();
 		});
+		auto autoMarkIfActive = [this](const ChatKey &key) {
+			if (!_backend || !_activeChat.isValid()) return;
+			if (!isVisible() || isMinimized() || !isActiveWindow()) return;
+			const bool matches = (key == _activeChat)
+				|| (key.peerId == _activeChat.peerId && !_activeChat.isTopic());
+			if (matches) {
+				_backend->markChatRead(_activeChat);
+			}
+		};
+		connect(_backend, &IShellBackend::messageUpdated, this, [autoMarkIfActive](const ChatKey &key, const MessageItem &) {
+			autoMarkIfActive(key);
+		});
+		connect(_backend, &IShellBackend::messageAdded, this, [autoMarkIfActive](const ChatKey &key, const MessageItem &msg) {
+			if (!msg.outgoing) {
+				autoMarkIfActive(key);
+			}
+		});
 	}
 }
 
@@ -1702,6 +1815,15 @@ void ChatWindow::resizeEvent(QResizeEvent *event) {
 	QWidget::resizeEvent(event);
 	if (isVisible() && !isMinimized() && !isMaximized()) {
 		Q_EMIT windowResized(size());
+	}
+}
+
+void ChatWindow::changeEvent(QEvent *event) {
+	QWidget::changeEvent(event);
+	if (event && event->type() == QEvent::ActivationChange
+		&& isActiveWindow() && !isMinimized()
+		&& _activeChat.isValid() && _backend) {
+		_backend->markChatRead(_activeChat);
 	}
 }
 

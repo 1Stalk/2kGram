@@ -1465,21 +1465,41 @@ void AyuGramBackend::sendAttachment(const ChatKey &chat, const QStringList &file
 }
 
 void AyuGramBackend::markChatRead(const ChatKey &chat) {
-	if (!_session || !chat.isValid() || ghostModeActive()) {
+	if (!_session || !chat.isValid()) {
 		return;
 	}
+	const bool suppressServerRead = !AyuSettings::ghost(_session).sendReadMessages();
 	if (chat.isTopic()) {
 		if (const auto peer = _session->data().peerLoaded(PeerId(chat.peerId))) {
 			if (const auto forum = peer->forum()) {
 				if (const auto topic = forum->topicFor(MsgId(chat.topicRootId))) {
+					// ForumTopic::readTillEnd() updates local unreadCount immediately and
+					// skips MTPmessages_ReadDiscussion when !ghost.sendReadMessages().
+					const int prevUnread = topic->replies() ? topic->replies()->displayedUnreadCount() : 0;
 					topic->readTillEnd();
+					if (prevUnread > 0) {
+						Q_EMIT topicsChanged(chat.peerId);
+						scheduleContactUpdate(chat.peerId);
+						scheduleContactsRefresh();
+					}
 					return;
 				}
 			}
 		}
 	}
 	if (const auto history = _session->data().historyLoaded(PeerId(chat.peerId))) {
+		const int prevUnread = history->unreadCount();
+		// Histories::readInbox() updates local unread state immediately and suppresses
+		// MTPmessages_ReadHistory in Histories::sendReadRequests() when !ghost.sendReadMessages().
 		_session->data().histories().readInbox(history);
+		if (suppressServerRead && history->unreadCount() > 0) {
+			history->setUnreadCount(0);
+			history->updateChatListEntry();
+		}
+		if (prevUnread > 0 || history->unreadCount() != prevUnread) {
+			scheduleContactUpdate(chat.peerId);
+			scheduleContactsRefresh();
+		}
 	}
 }
 

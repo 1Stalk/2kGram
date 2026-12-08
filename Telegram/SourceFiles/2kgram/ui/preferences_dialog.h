@@ -300,6 +300,7 @@ private:
 	QCheckBox *_cbSoundIncoming = nullptr;
 	QRadioButton *_rbIncomingUhOh = nullptr;
 	QRadioButton *_rbIncomingQip = nullptr;
+	QCheckBox *_cbSoundMuteActiveChat = nullptr;
 	QCheckBox *_cbSoundOutgoing = nullptr;
 	QCheckBox *_cbSoundOnline = nullptr;
 	QCheckBox *_cbSoundStartup = nullptr;

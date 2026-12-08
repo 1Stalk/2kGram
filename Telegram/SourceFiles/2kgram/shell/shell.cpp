@@ -122,10 +122,15 @@ Shell::Shell(IShellBackend *backend, const QString &settingsPath, QObject *paren
 	if (_backend) {
 		_backend->setSoundNotificationsEnabled(_settings.playSounds);
 		connect(_backend, &IShellBackend::incomingPopupRequested, this, [this](const ChatKey &chat, const QString &sender, const QString &text) {
+			const bool activeForChat = isChatActiveOnScreen(chat);
+			if (activeForChat) {
+				_backend->markChatRead(chat);
+			}
 			if (_settings.showPopups) {
 				showPopup(chat, sender, text, true);
 			}
-			if (_soundManager && (!_backend->ghostModeActive())) {
+			const bool muteActive = activeForChat && _settings.soundMuteInActiveChat;
+			if (_soundManager && !muteActive && (!_backend->ghostModeActive())) {
 				_soundManager->play(SoundEvent::IncomingMessage);
 			}
 		});
@@ -213,6 +218,30 @@ bool Shell::hasActiveWindow() const {
 	}
 	for (auto it = _separateWindows.begin(); it != _separateWindows.end(); ++it) {
 		if (it.value() && it.value()->isActiveWindow()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool Shell::isChatActiveOnScreen(const ChatKey &chat) const {
+	if (!chat.isValid()) return false;
+	auto matchesChat = [&chat](const ChatKey &active) {
+		if (!active.isValid()) return false;
+		if (active == chat) return true;
+		return active.peerId == chat.peerId && (!active.isTopic() || !chat.isTopic());
+	};
+	if (_tabbedWindow
+		&& _tabbedWindow->isVisible()
+		&& !_tabbedWindow->isMinimized()
+		&& _tabbedWindow->isActiveWindow()
+		&& matchesChat(_tabbedWindow->activeChatKey())) {
+		return true;
+	}
+	for (auto it = _separateWindows.cbegin(); it != _separateWindows.cend(); ++it) {
+		ChatWindow *win = it.value();
+		if (win && win->isVisible() && !win->isMinimized() && win->isActiveWindow()
+			&& matchesChat(win->activeChatKey())) {
 			return true;
 		}
 	}
@@ -309,6 +338,7 @@ void Shell::loadSettings() {
 	_settings.playSounds = ini.value(QStringLiteral("sounds/enabled"), true).toBool();
 	_settings.soundIncoming = ini.value(QStringLiteral("sounds/incoming"), true).toBool();
 	_settings.soundUseUhOh = ini.value(QStringLiteral("sounds/useUhOhIncoming"), true).toBool();
+	_settings.soundMuteInActiveChat = ini.value(QStringLiteral("sounds/muteInActiveChat"), true).toBool();
 	_settings.soundOutgoing = ini.value(QStringLiteral("sounds/outgoing"), true).toBool();
 	_settings.soundOnline = ini.value(QStringLiteral("sounds/online"), false).toBool();
 	_settings.soundStartup = ini.value(QStringLiteral("sounds/startup"), true).toBool();
@@ -347,6 +377,7 @@ void Shell::saveSettings() const {
 	ini.setValue(QStringLiteral("sounds/enabled"), _settings.playSounds);
 	ini.setValue(QStringLiteral("sounds/incoming"), _settings.soundIncoming);
 	ini.setValue(QStringLiteral("sounds/useUhOhIncoming"), _settings.soundUseUhOh);
+	ini.setValue(QStringLiteral("sounds/muteInActiveChat"), _settings.soundMuteInActiveChat);
 	ini.setValue(QStringLiteral("sounds/outgoing"), _settings.soundOutgoing);
 	ini.setValue(QStringLiteral("sounds/online"), _settings.soundOnline);
 	ini.setValue(QStringLiteral("sounds/startup"), _settings.soundStartup);

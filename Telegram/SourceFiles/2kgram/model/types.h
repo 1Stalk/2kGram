@@ -308,6 +308,7 @@ struct SettingsSnapshot {
 	bool playSounds = true;
 	bool soundIncoming = true;
 	bool soundUseUhOh = true; // true = ICQ sndUhOh.wav, false = QIP 2010 sndIncMsg.wav
+	bool soundMuteInActiveChat = true;
 	bool soundOutgoing = true;
 	bool soundOnline = false;
 	bool soundStartup = true;

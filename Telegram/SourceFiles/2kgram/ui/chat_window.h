@@ -163,6 +163,8 @@ private:
 	MessageKey _pendingJumpMsgId = 0;
 	QVector<MessageKey> _renderedOrder;
 	bool _userScrolledDuringRestore = false;
+	bool _hasUserScrolled = false;
+	bool _initialPinToBottom = true;
 	ReplyQuote _pendingReply;
 	QHash<MessageKey, MessageItem> _renderedMessages;
 	QSet<QString> _activeSmileyIds;
@@ -240,6 +242,7 @@ Q_SIGNALS:
 
 protected:
 	void resizeEvent(QResizeEvent *event) override;
+	void changeEvent(QEvent *event) override;
 
 private:
 	void rebuildTabBar();

@@ -79,6 +79,7 @@ private:
 	void syncSoundPolicy();
 	void syncSmileyOptionsToChats();
 	void wireChatWindow(ChatWindow *win);
+	[[nodiscard]] bool isChatActiveOnScreen(const ChatKey &chat) const;
 
 	IShellBackend *_backend = nullptr;
 	QString _settingsPath;
